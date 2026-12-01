@@ -227,33 +227,43 @@ function calWpSet(el, field, val) {
 document.addEventListener('click', e => {
   const c = e.target.closest && e.target.closest('.cp-open'); if (c) calShowItem(c.dataset.src, c.dataset.id, c.dataset.day);
 });
+// Resource Planning: แถว = พนักงาน • เลือกดูทุกคน หรือทีม (ทีมจากรายชื่อพนักงาน) • ล = วันลาจากตารางลา
+const RS_NONE = '(ไม่ระบุ Operator)';
 function renderResource(items, y, m, dim) {
-  const first = Date.UTC(y, m, 1), last = first + (dim - 1) * DAYMS;
+  const sel = $('cal-res-by'), teams = staffTeams();
+  if (sel) { const cur = teams.includes(sel.value) ? sel.value : ''; sel.innerHTML = '<option value="">ทุกคน</option>' + teams.map(t => `<option${t === cur ? ' selected' : ''}>${esc(t)}</option>`).join(''); }
+  const team = sel ? sel.value : '';
+  const first = Date.UTC(y, m, 1), last = first + (dim - 1) * DAYMS, mFirst = dfmt(first), mLast = dfmt(last);
   const mi = items.filter(i => i.end >= first && i.start <= last);
-  const by = ($('cal-res-by') || {}).value || 'team', keys = i => by === 'op' ? (() => { const o = uniq([...i.ops, ...Object.values(i.wp || {}).flatMap(w => w && Array.isArray(w.ops) ? w.ops : [])]); return o.length ? uniq(o.map(staffResolve)) : ['(ไม่ระบุ Operator)']; })() : [i.team || '(ไม่ระบุทีม)'];
-  // แยกตาม Operator: แสดงวันที่ลา (ล) จากตารางลา และเพิ่มแถวให้คนที่ลาแม้ไม่มีงานในเดือนนี้
-  const mFirst = dfmt(first), mLast = dfmt(last), lvIn = by === 'op' && typeof leaves !== 'undefined' ? leaves.filter(l => l.from <= mLast && (l.to || l.from) >= mFirst) : [];
-  const lvLabel = l => { const s = staff.find(x => x.sid === l.sid); return s ? staffLabel(s) : ''; };
-  const teams = uniq([...mi.flatMap(keys), ...lvIn.map(lvLabel)]).sort();
+  const keys = i => { const o = uniq([...i.ops, ...Object.values(i.wp || {}).flatMap(w => w && Array.isArray(w.ops) ? w.ops : [])]); return o.length ? uniq(o.map(staffResolve)) : [RS_NONE]; };
+  const ppl = staff.filter(s => !team || s.team === team).sort((a, b) => String(a.team || '').localeCompare(String(b.team || ''), 'th') || staffLabel(a).localeCompare(staffLabel(b), 'th'));
+  const labels = ppl.map(staffLabel), known = new Set(staff.map(staffLabel));
+  const rowsOf = team ? labels : uniq([...labels, ...mi.flatMap(keys).filter(k => !known.has(k) && k !== RS_NONE).sort(), ...(mi.some(i => keys(i).includes(RS_NONE)) ? [RS_NONE] : [])]);
+  if (!rowsOf.length) { $('cal-res').innerHTML = `<div class="empty">${staff.length ? 'ไม่มีพนักงานในทีมนี้' : 'ยังไม่มีรายชื่อพนักงาน — เพิ่มที่แท็บ 👥 รายชื่อพนักงาน'}</div>`; return; }
+  const lvIn = typeof leaves !== 'undefined' ? leaves.filter(l => l.from <= mLast && (l.to || l.from) >= mFirst) : [];
   const lvAt = (tm, d) => { const s = staffFind(tm); return s ? lvIn.find(l => l.sid === s.sid && lvCovers(l, d) && lvWorkday(d)) : null; };
-  if (!teams.length) { $('cal-res').innerHTML = '<div class="empty">ไม่มีงานในเดือนนี้</div>'; return; }
-  let head = `<tr><th class="rs-team">${by === 'op' ? 'Operator' : 'Subcontractor'}</th>`;
-  for (let d = 1; d <= dim; d++) { const w = new Date(y, m, d).getDay(); head += `<th class="${w===0||w===6?'wk':''}">${d}</th>`; }
-  head += '<th>งาน</th><th>วันที่มีงาน</th><th>Utilization</th></tr>';
-  const rows = teams.map(tm => {
+  const dayInfo = Array.from({ length: dim }, (_, k) => { const t = Date.UTC(y, m, k + 1), w = new Date(y, m, k + 1).getDay(); return { t, d: dfmt(t), wk: w === 0 || w === 6 }; });
+  const busyDay = new Array(dim).fill(0), leaveDay = new Array(dim).fill(0);
+  let head = `<tr><th class="rs-team">${team ? esc(team) : 'พนักงาน (ทุกคน)'}</th>${dayInfo.map((x, k) => `<th class="${x.wk ? 'wk' : ''}">${k + 1}</th>`).join('')}<th>งาน</th><th>วันที่มีงาน</th><th>Utilization</th></tr>`;
+  const body = rowsOf.map(tm => {
     const its = mi.filter(i => keys(i).includes(tm)); let busy = 0, cells = '';
-    for (let d = 1; d <= dim; d++) {
-      const t = Date.UTC(y, m, d), on = its.filter(i => itOn(i, t) && (by !== 'op' || (itOps(i, t).length ? itOps(i, t).map(staffResolve).includes(tm) : tm === '(ไม่ระบุ Operator)'))), w = new Date(y, m, d).getDay(), lv = by === 'op' ? lvAt(tm, dfmt(t)) : null;
-      if (on.length) busy++;
+    dayInfo.forEach(({ t, d, wk }, k) => {
+      const on = its.filter(i => itOn(i, t) && (itOps(i, t).length ? itOps(i, t).map(staffResolve).includes(tm) : tm === RS_NONE)), lv = lvAt(tm, d);
+      if (on.length) { busy++; if (tm !== RS_NONE) busyDay[k]++; }
       if (lv) {                                            // ลา: แสดง ล (กรอบแดง = มีงานซ้อนวันลา)
+        leaveDay[k]++;
         const lt = LV_TYPES[lv.type] || LV_TYPES.personal, tip = lt.th + (lv.half ? ` (${LV_HALF[lv.half]})` : '') + (lv.reason ? ` • ${lv.reason}` : '') + (on.length ? `\n⚠️ มีงานวันนี้: ${on.map(i => i.project + ' · ' + i.activity).join(', ')}` : '');
-        cells += `<td class="rs-c rs-lv${on.length ? ' rs-lvx' : ''}" style="--c:${lt.c}" title="${esc(tip)}">ล</td>`; continue;
+        cells += `<td class="rs-c rs-lv${on.length ? ' rs-lvx' : ''}" style="--c:${lt.c}" title="${esc(tip)}">ล</td>`; return;
       }
-      cells += `<td class="rs-c${on.length>2?' h3':on.length===2?' h2':on.length?' h1':''}${w===0||w===6?' wk':''}"${on.length?` title="${esc(on.map(i=>i.project+' · '+i.activity).join('\n'))}"`:''}>${on.length||''}</td>`;
-    }
-    return `<tr><td class="rs-team">${esc(tm)}</td>${cells}<td class="rs-s">${its.length}</td><td class="rs-s">${busy}/${dim}</td><td class="rs-s">${Math.round(busy/dim*100)}%</td></tr>`;
+      cells += `<td class="rs-c${on.length > 2 ? ' h3' : on.length === 2 ? ' h2' : on.length ? ' h1' : ''}${wk ? ' wk' : ''}"${on.length ? ` title="${esc(on.map(i => i.project + ' · ' + i.activity).join('\n'))}"` : ''}>${on.length || ''}</td>`;
+    });
+    const s = staffFind(tm);
+    return `<tr><td class="rs-team">${esc(tm)}${!team && s && s.team ? `<small>${esc(s.team)}</small>` : ''}</td>${cells}<td class="rs-s">${its.length}</td><td class="rs-s">${busy}/${dim}</td><td class="rs-s">${Math.round(busy / dim * 100)}%</td></tr>`;
   }).join('');
-  $('cal-res').innerHTML = `<table class="rs-tbl"><thead>${head}</thead><tbody>${rows}</tbody></table>`;
+  // แถวรวม: จำนวนคนที่มีงาน / ลา ในแต่ละวัน
+  const n = rowsOf.filter(r => r !== RS_NONE).length;
+  const foot = `<tr class="rs-total"><td class="rs-team">รวม ${n} คน <small>มีงาน / ลา (คน)</small></td>${dayInfo.map(({ wk }, k) => `<td class="rs-c${wk ? ' wk' : ''}" title="มีงาน ${busyDay[k]} คน • ลา ${leaveDay[k]} คน • ว่าง ${Math.max(0, n - busyDay[k] - leaveDay[k])} คน">${busyDay[k] || leaveDay[k] ? `${busyDay[k]}${leaveDay[k] ? `<i>/${leaveDay[k]}</i>` : ''}` : ''}</td>`).join('')}<td class="rs-s" colspan="3"></td></tr>`;
+  $('cal-res').innerHTML = `<table class="rs-tbl"><thead>${head}</thead><tbody>${body}${foot}</tbody></table>`;
 }
 
 // ── Drag & drop: ย้ายทั้งช่วงงาน คงจำนวนวันเดิม ───────────────────

@@ -1115,3 +1115,6 @@ body[data-tab="leave"] .content { max-width: none; }
 .lv-type { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; color: #fff; background: var(--c); }
 .rs-c.rs-lv { background: var(--c); color: #fff; font-weight: 800; }
 .rs-c.rs-lvx { box-shadow: inset 0 0 0 2px #7a0000; }
+.rs-tbl .rs-team small { display: block; font-size: 10px; font-weight: 400; color: #8a8f88; }
+.rs-tbl tr.rs-total td { background: #f4efe3; font-weight: 700; border-top: 2px solid #c9a96a; }
+.rs-tbl tr.rs-total td i { font-style: normal; color: #b0412e; font-size: 10.5px; }
