@@ -1128,3 +1128,8 @@ body[data-tab="leave"] .content { max-width: none; }
 #pj-tbody tr.row-click td { cursor: pointer; }
 .app-ver { margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: rgba(255,255,255,.18); font-weight: 700; font-size: 10.5px; opacity: 1; }
 @media (max-width: 760px) { .pj-modal .form-grid.cols-4 { grid-template-columns: 1fr 1fr; } }
+
+/* ═══ v1.11: รหัสโครงการในตาราง ═══ */
+.pj-codes { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 3px; }
+.pj-code { font-size: 10.5px; font-weight: 700; font-family: Consolas, monospace; padding: 0 6px; border-radius: 5px; white-space: nowrap; }
+.pj-code.om { background: #e5f0e8; color: #1f4a39; } .pj-code.erp { background: #e7eefb; color: #2b4f8a; }

@@ -37,7 +37,7 @@
 </head>
 <body>
 <header><div class="in">
-  <div><h1>📖 คู่มือการใช้งาน O&amp;M GREENERGY</h1><p>อัปเดตล่าสุด <b id="upd">4 ธันวาคม 2026</b> • เวอร์ชัน <b id="ver">v1.10</b> • ระบบบันทึกและวางแผนงานบำรุงรักษาของทีม O&amp;M</p></div>
+  <div><h1>📖 คู่มือการใช้งาน O&amp;M GREENERGY</h1><p>อัปเดตล่าสุด <b id="upd">4 ธันวาคม 2026</b> • เวอร์ชัน <b id="ver">v1.11</b> • ระบบบันทึกและวางแผนงานบำรุงรักษาของทีม O&amp;M</p></div>
   <a href="./">← กลับไปหน้าระบบ</a>
 </div></header>
 
@@ -62,6 +62,7 @@
   <h2>🆕 มีอะไรใหม่</h2>
   <table class="log">
     <tr><th>เวอร์ชัน</th><th>วันที่</th><th>การเปลี่ยนแปลง</th></tr>
+    <tr><td>v1.11</td><td>4 ธ.ค. 2026</td><td>Project list OM: ช่อง Project แสดง Project code (OM) และ Ref.code (ERP) • Drop-down Project ในฟอร์ม Corrective maintenance และ Plan PM &amp; AN แสดงชื่อพร้อมทั้งสองรหัส</td></tr>
     <tr><td>v1.10</td><td>4 ธ.ค. 2026</td><td>ฟอร์ม Project: สลับช่อง Project code (OM) ไว้ก่อน Project name (OM) • Work Order ต่อท้าย <b>Ref.code (ERP)</b> ของโครงการด้วย • แก้ช่องที่ว่างในฟอร์มขึ้นคำว่า "undefined"</td></tr>
     <tr><td>v1.9</td><td>4 ธ.ค. 2026</td><td>Project list OM: คลิกแถวเพื่อดู/แก้ไข • ฟอร์มกว้างขึ้นแบ่ง 4 กล่อง (ข้อมูล • สถานะ • ติดต่อ • Budget) • เพิ่ม Project no./Ref.code/ชื่อ (ERP), Project no./code (OM), Start Warranty, Status Warranty • Alert Center ใช้ Stop OM และ Stop Warranty • Project code (OM) ใช้ต่อท้าย Work Order • แสดงเลขเวอร์ชันที่หัวเว็บ</td></tr>
     <tr><td>v1.8</td><td>1 ธ.ค. 2026</td><td>Resource Planning: เลือกดู <b>ทุกคน</b> หรือทีละ<b>ทีม</b> (ทีมจากรายชื่อพนักงาน) แทน Subcontractor • เพิ่มแถวรวมมีงาน/ลากี่คนต่อวัน</td></tr>
@@ -109,7 +110,7 @@
   <h3>เพิ่มงานใหม่</h3>
   <ol>
     <li>กด <b>➕ เพิ่มรายการงาน</b></li>
-    <li>เลือก Owner แล้วเลือก Project (แสดงเฉพาะโครงการของ Owner นั้น)</li>
+    <li>เลือก Owner แล้วเลือก Project (แสดงเฉพาะโครงการของ Owner นั้น) — รายการแสดงเป็น "ชื่อ (Project code · Ref.code)" เช่น TAP Complex (TAP-C · R1234)</li>
     <li>กรอกวันที่ ประเภทงาน Operator และรายละเอียด แล้วกด <b>💾 บันทึก</b></li>
   </ol>
   <table><tr><th>ช่อง</th><th>ความหมาย</th><th>บังคับ</th></tr>
@@ -143,7 +144,7 @@
   <h2>3. Plan PM &amp; AN</h2>
   <p class="lead">แผนงาน QPM (Quarterly PM) และ AN (Annual) ของทุกโครงการ พร้อมสรุปและกราฟ BOQ เทียบ Actual</p>
   <ol>
-    <li>กด <b>➕ เพิ่มงาน</b> → เลือก Owner และ Project (ข้อมูลโครงการเติมให้เองจาก Project list OM)</li>
+    <li>กด <b>➕ เพิ่มงาน</b> → เลือก Owner และ Project (แสดงพร้อม Project code และ Ref.code • ข้อมูลโครงการเติมให้เองจาก Project list OM)</li>
     <li>กรอก Activity, ประเภท (QPM/AN), Round, Start และจำนวนวัน (END คำนวณให้)</li>
     <li>กรอก BOQ, Actual, Progress (%), Subcontractor และ Operator แล้วบันทึก • เพิ่มหลายแถวในฟอร์มเดียวได้</li>
   </ol>
@@ -179,7 +180,8 @@
     <li>Corrective maintenance: เข้ามา = Received Date อยู่ในช่วง • แก้ไขแล้ว = สถานะเสร็จแล้ว • ค้าง = ยังไม่เสร็จ ณ สิ้นช่วง • เลือก "ทั้งหมด" ตัวเลขจะตรงกับหน้า Corrective maintenance</li>
     <li>คลิกตัวเลขเพื่อดูรายการ • 🖨️ พิมพ์ / PDF สำหรับนำเสนอ</li></ul>
   <h3>📑 Project list OM</h3>
-  <ul><li><b>คลิกแถว</b>เพื่อเปิดข้อมูลโครงการ (ผู้แก้ไขได้ = แก้ไข • ดูอย่างเดียว = ดูข้อมูล) • ปุ่มคัดลอก/แผนที่/ลิงก์ในแถวยังกดได้ตามปกติ</li>
+  <ul><li>ช่อง Project ในตารางแสดงชื่อ พร้อมป้าย <b>OM</b> (Project code) และ <b>ERP</b> (Ref.code)</li>
+    <li><b>คลิกแถว</b>เพื่อเปิดข้อมูลโครงการ (ผู้แก้ไขได้ = แก้ไข • ดูอย่างเดียว = ดูข้อมูล) • ปุ่มคัดลอก/แผนที่/ลิงก์ในแถวยังกดได้ตามปกติ</li>
     <li>ฟอร์มแบ่ง 4 กล่อง: <b>1. ข้อมูล</b> (No., Project no./Ref.code/ชื่อ ERP, Project no./code/ชื่อ OM, Owner, Capacity, Unit, Project Type, ภาค อัตโนมัติ, จังหวัด, GPS) • <b>2. สถานะ</b> (OM/Y, Start/Stop OM, Status OM, Warranty Year, Start/Stop Warranty, Status Warranty อัตโนมัติ) • <b>3. ติดต่อ</b> (หลายเบอร์/หลายอีเมล) • <b>4. Budget</b> (ตามสัญญา, 1 ปี, BOQ ตาม Activity) • และลิงก์แชร์โฟลเดอร์</li>
     <li>Stop OM = Start OM + OM/Y − 1 วัน • Stop Warranty = Start Warranty + Warranty Year − 1 วัน (ไม่ใส่ Start Warranty จะใช้ Start OM)</li>
     <li><b>Project code (OM)</b> ใช้เป็นรหัสโครงการต่อท้ายเลข Work Order (ถ้าไม่ได้ตั้งรหัสเองที่ 🔤 รหัส WO) • <b>Ref.code (ERP)</b> ต่อท้ายเลข Work Order อีกส่วน</li>

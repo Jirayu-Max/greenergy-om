@@ -592,6 +592,9 @@ function fillOwnerSelect(cur) {
   const list = ownerList(); if (cur && !list.includes(cur)) list.unshift(cur);
   $('f-owner').innerHTML = '<option value="">— เลือก Owner —</option>' + list.map(v=>`<option value="${esc(v)}"${v===cur?' selected':''}>${esc(v)}</option>`).join('');
 }
+// ชื่อใน Drop-down Project: ชื่อ (Project code (OM) · Ref.code (ERP)) — ค่าที่บันทึกยังเป็นชื่อโครงการ
+function pjCodes(name) { const p = (pjRecords || []).find(x => x.name === name); return p ? [p.codeOm, p.refErp].map(x => String(x || '').trim()).filter(Boolean) : []; }
+function pjOptLabel(name) { const c = pjCodes(name); return c.length ? `${name}  (${c.join(' · ')})` : name; }
 function fillProjectSelect(cur) {
   const ow = $('f-owner').value, seen = new Set(), names = [];
   const add = n => { if (n && !seen.has(n)) { seen.add(n); names.push(n); } };
@@ -603,7 +606,7 @@ function fillProjectSelect(cur) {
   } else all();
   if (cur && !seen.has(cur)) names.unshift(cur);
   $('f-project').innerHTML = '<option value="">— เลือก Project —</option>' +
-    names.map(n=>`<option value="${esc(n)}"${n===cur?' selected':''}>${esc(n)}</option>`).join('');
+    names.map(n=>`<option value="${esc(n)}"${n===cur?' selected':''}>${esc(pjOptLabel(n))}</option>`).join('');
 }
 function buildSelects(rec) {
   fillSelect('f-worktype', options.typeOfWork, rec ? rec.typeOfWork : (options.typeOfWork[0]||''));
@@ -1040,8 +1043,7 @@ function renderProjects() {
   $('pj-tbody').innerHTML = rows.length ? rows.map(p => `
     <tr class="row-click" onclick="if(!event.target.closest('button,a'))pjOpen(${p.pid})" title="คลิกเพื่อดู / แก้ไขข้อมูล">
       <td>${esc(p.no)}</td>
-      <td style="font-weight:600">${esc(p.name)}${p.nameErp && p.nameErp !== p.name ? `<div class="pj-erp">ERP: ${esc(p.nameErp)}</div>` : ''}</td>
-      <td style="white-space:nowrap">${p.codeOm ? `<span class="wo-chip">${esc(p.codeOm)}</span>` : '<span style="color:#ccc">–</span>'}</td>
+      <td style="font-weight:600">${esc(p.name)}${p.codeOm || p.refErp ? `<div class="pj-codes">${p.codeOm ? `<span class="pj-code om" title="Project code (OM)">OM ${esc(p.codeOm)}</span>` : ''}${p.refErp ? `<span class="pj-code erp" title="Ref.code (ERP)">ERP ${esc(p.refErp)}</span>` : ''}</div>` : ''}${p.nameErp && p.nameErp !== p.name ? `<div class="pj-erp">ERP: ${esc(p.nameErp)}</div>` : ''}</td>
       <td style="text-align:right">${typeof p.capacity==='number'?p.capacity.toFixed(4):esc(p.capacity)}</td>
       <td>${esc(p.unit)}</td>
       <td>${esc(p.type)}</td>
@@ -1063,7 +1065,7 @@ function renderProjects() {
         <button class="btn-edit" onclick="openEditProj(${p.pid})">✏️</button>
         <button class="btn-del"  onclick="delProj(${p.pid})">🗑️</button>
       </td>
-    </tr>`).join('') : '<tr><td colspan="21" class="empty">ไม่พบโปรเจกต์</td></tr>';
+    </tr>`).join('') : '<tr><td colspan="20" class="empty">ไม่พบโปรเจกต์</td></tr>';
 }
 // ═══ จังหวัด (77) → ภาค ═══
 const TH_REGIONS = {
@@ -1486,7 +1488,7 @@ function fillPpmProject(cur) {
   else all();
   if (cur && !seen.has(cur)) names.unshift(cur);
   $('pp-plant').innerHTML = '<option value="">— เลือก Project —</option>' +
-    names.map(n=>`<option value="${esc(n)}"${n===cur?' selected':''}>${esc(n)}</option>`).join('');
+    names.map(n=>`<option value="${esc(n)}"${n===cur?' selected':''}>${esc(pjOptLabel(n))}</option>`).join('');
 }
 function ppmStatusOf(r) { return r.status || (r.progress>=1 ? 'เสร็จแล้ว' : r.progress>0 ? 'กำลังดำเนินการ' : 'ยังไม่เริ่ม'); }
 function ppmProgChange(k) {                       // Progress → สถานะอัตโนมัติ (ยกเว้นเลือก “เลื่อน” ไว้)
