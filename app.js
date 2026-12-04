@@ -1116,11 +1116,12 @@ function pjSetReadonly(ro) {
 function pjFillForm(p) {
   fillManaged('p-owner',  options.pjOwner,  p.owner);
   fillManaged('p-status', options.pjStatus, p.status);
-  $('p-no').value=p.no; $('p-name').value=p.name; $('p-cap').value=p.capacity; $('p-unit').value=p.unit||'MW';
+  const nz = v => v == null ? '' : v;   // ช่องว่างแทน "undefined"
+  $('p-no').value=nz(p.no); $('p-name').value=nz(p.name); $('p-cap').value=nz(p.capacity); $('p-unit').value=p.unit||'MW';
   $('p-noerp').value=p.noErp||''; $('p-referp').value=p.refErp||''; $('p-nameerp').value=p.nameErp||''; $('p-noom').value=p.noOm||''; $('p-codeom').value=p.codeOm||'';
-  $('p-type').value=p.type; pjSetProvince(p.province); $('p-region').value=p.region||pjRegionOf(p.province)||'';
-  $('p-omy').value=p.omY; $('p-start').value=p.startOM; $('p-stop').value=p.stopOM;
-  $('p-wy').value=p.warrantyY; $('p-startw').value=p.startWarranty||''; $('p-stopw').value=p.stopWarranty; $('p-wstatus').innerHTML = pjWStatus(p.stopWarranty);
+  $('p-type').value=nz(p.type); pjSetProvince(p.province); $('p-region').value=p.region||pjRegionOf(p.province)||'';
+  $('p-omy').value=nz(p.omY); $('p-start').value=nz(p.startOM); $('p-stop').value=nz(p.stopOM);
+  $('p-wy').value=nz(p.warrantyY); $('p-startw').value=p.startWarranty||''; $('p-stopw').value=nz(p.stopWarranty); $('p-wstatus').innerHTML = pjWStatus(p.stopWarranty);
   $('p-gps').value = p.gps || '';
   $('p-phones').innerHTML = ''; (p.phones||[]).forEach(v=>addContactVal('p-phones','p-phone',v));
   $('p-emails').innerHTML = ''; (p.emails||[]).forEach(v=>addContactVal('p-emails','p-email',v));
