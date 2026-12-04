@@ -595,10 +595,14 @@ function fillOwnerSelect(cur) {
 // แสดงโครงการเป็น Ref.code (ERP) + Project code (OM) เช่น "Ryobi · 2024OM-RYOBI" (ไม่มีรหัส → ใช้ชื่อ) — ค่าที่บันทึกยังเป็นชื่อโครงการ
 function pjCodes(name) { const p = (pjRecords || []).find(x => x.name === name); return p ? [p.refErp, p.codeOm].map(x => String(x || '').trim()).filter(Boolean) : []; }
 function pjOptLabel(name) { const c = pjCodes(name); return c.length ? c.join(' · ') : name; }
-// ── Drop-down Project แบบ 2 บรรทัด (Ref.code (ERP) / Project code (OM)) วางทับ <select> เดิม — select ยังเก็บค่าและยิง onchange เหมือนเดิม ──
-function pjTwoLine(name) {
-  const p = (pjRecords || []).find(x => x.name === name), a = p ? String(p.refErp || '').trim() : '', b = p ? String(p.codeOm || '').trim() : '';
-  return a || b ? [a || b, a && b ? b : ''] : [name, ''];
+// ── Drop-down Project: Ref.code (ERP) และ Project code (OM) แยกเป็นคนละบรรทัด เลือกอันไหนแสดงอันนั้น ──
+// <select> เดิมยังเก็บค่า (ชื่อโครงการ) และยิง onchange • ชื่อที่เลือกเก็บใน select.dataset.as = 'ref' | 'code' | 'name' แล้วบันทึกเป็น projectAs
+function pjLabelAs(name, as) {
+  const p = (pjRecords || []).find(x => x.name === name), ref = p ? String(p.refErp || '').trim() : '', code = p ? String(p.codeOm || '').trim() : '';
+  if (as === 'ref' && ref) return ref;
+  if (as === 'code' && code) return code;
+  if (as === 'name') return name;
+  return ref || code || name;
 }
 function pjPickerInit(id) {
   const sel = $(id); if (!sel || sel.dataset.pk) return;
@@ -614,8 +618,7 @@ function pjPickerLabel(id) {
   const sel = $(id), btn = $(id + '-pk'); if (!sel || !btn) return;
   btn.disabled = sel.disabled; const v = sel.value;
   if (!v) { btn.innerHTML = '<span class="pk-ph">— เลือก Project —</span>'; btn.title = ''; return; }
-  const [a, b] = pjTwoLine(v);
-  btn.innerHTML = `<span class="pk-a">${esc(a)}</span>${b ? `<span class="pk-b">${esc(b)}</span>` : ''}`; btn.title = v;
+  btn.innerHTML = `<span class="pk-a">${esc(pjLabelAs(v, sel.dataset.as))}</span>`; btn.title = v;
 }
 function pjPickerOpen(id) {
   pjPickerClose();
@@ -623,18 +626,27 @@ function pjPickerOpen(id) {
   const pan = document.createElement('div'); pan.className = 'pk-panel'; pan.id = 'pk-panel'; pan.dataset.for = id;
   pan.innerHTML = '<input type="text" class="pk-q" placeholder="🔍 ค้นหา Ref.code / Project code / ชื่อโครงการ"><div class="pk-list"></div>';
   document.body.appendChild(pan);
-  const w = Math.max(r.width, 300), h = 340, below = window.innerHeight - r.bottom > h || r.top < h;
+  const w = Math.max(r.width, 280), h = 340, below = window.innerHeight - r.bottom > h || r.top < h;
   Object.assign(pan.style, { left: Math.min(r.left, window.innerWidth - w - 8) + 'px', width: w + 'px', top: below ? (r.bottom + 4) + 'px' : '', bottom: below ? '' : (window.innerHeight - r.top + 4) + 'px' });
-  const opts = [...sel.options].filter(o => o.value).map(o => { const [a, b] = pjTwoLine(o.value); return { v: o.value, a, b, key: (a + ' ' + b + ' ' + o.value).toLowerCase() }; });
+  // แต่ละโครงการ → บรรทัด Ref.code และบรรทัด Project code (ไม่มีรหัส → ชื่อโครงการ)
+  const opts = [];
+  [...sel.options].filter(o => o.value).forEach(o => {
+    const p = (pjRecords || []).find(x => x.name === o.value), ref = p ? String(p.refErp || '').trim() : '', code = p ? String(p.codeOm || '').trim() : '';
+    if (ref) opts.push({ v: o.value, as: 'ref', t: ref, tag: 'ERP' });
+    if (code) opts.push({ v: o.value, as: 'code', t: code, tag: 'OM' });
+    if (!ref && !code) opts.push({ v: o.value, as: 'name', t: o.value, tag: '' });
+  });
+  opts.forEach(o => { o.key = (o.t + ' ' + o.v).toLowerCase(); });
+  const curAs = sel.value ? (sel.dataset.as || (pjLabelAs(sel.value) === pjLabelAs(sel.value, 'ref') ? 'ref' : 'code')) : '';
   const list = pan.querySelector('.pk-list'), q = pan.querySelector('.pk-q');
   const render = () => {
     const s = q.value.trim().toLowerCase(), hit = opts.filter(o => !s || o.key.includes(s));
-    list.innerHTML = `<div class="pk-opt pk-none" data-v="">— ไม่ระบุ —</div>` + (hit.length ? hit.map(o => `<div class="pk-opt${o.v === sel.value ? ' on' : ''}" data-v="${esc(o.v)}" title="${esc(o.v)}"><span class="pk-a">${esc(o.a)}</span>${o.b ? `<span class="pk-b">${esc(o.b)}</span>` : ''}</div>`).join('') : '<div class="pk-empty">ไม่พบโครงการ</div>');
+    list.innerHTML = `<div class="pk-opt pk-none" data-v="" data-as="">— ไม่ระบุ —</div>` + (hit.length ? hit.map(o => `<div class="pk-opt${o.v === sel.value && (o.as === curAs || o.as === 'name') ? ' on' : ''}" data-v="${esc(o.v)}" data-as="${o.as}" title="${esc(o.v)}"><span class="pk-a">${esc(o.t)}</span>${o.tag ? `<span class="pk-tag">${o.tag}</span>` : ''}</div>`).join('') : '<div class="pk-empty">ไม่พบโครงการ</div>');
   };
-  const pick = v => { sel.value = v; sel.dispatchEvent(new Event('change', { bubbles: true })); pjPickerClose(); btn.focus(); };
-  list.addEventListener('click', e => { const o = e.target.closest('.pk-opt'); if (o) pick(o.dataset.v); });
+  const pick = (v, as) => { sel.dataset.as = v ? as : ''; sel.value = v; sel.dispatchEvent(new Event('change', { bubbles: true })); pjPickerClose(); btn.focus(); };
+  list.addEventListener('click', e => { const o = e.target.closest('.pk-opt'); if (o) pick(o.dataset.v, o.dataset.as); });
   q.addEventListener('input', render);
-  q.addEventListener('keydown', e => { if (e.key === 'Escape') { pjPickerClose(); btn.focus(); } if (e.key === 'Enter') { e.preventDefault(); const o = list.querySelector('.pk-opt:not(.pk-none)'); if (o) pick(o.dataset.v); } });
+  q.addEventListener('keydown', e => { if (e.key === 'Escape') { pjPickerClose(); btn.focus(); } if (e.key === 'Enter') { e.preventDefault(); const o = list.querySelector('.pk-opt:not(.pk-none)'); if (o) pick(o.dataset.v, o.dataset.as); } });
   render(); q.focus();
   const on = list.querySelector('.pk-opt.on'); if (on) on.scrollIntoView({ block: 'nearest' });
 }
@@ -657,6 +669,7 @@ function fillProjectSelect(cur) {
     names.map(n=>`<option value="${esc(n)}"${n===cur?' selected':''}>${esc(pjOptLabel(n))}</option>`).join('');
 }
 function buildSelects(rec) {
+  $('f-project').dataset.as = (rec && rec.projectAs) || '';   // แสดง Ref.code หรือ Project code ตามที่เลือกไว้
   fillSelect('f-worktype', options.typeOfWork, rec ? rec.typeOfWork : (options.typeOfWork[0]||''));
   fillOwnerSelect(rec ? rec.owner : '');
   fillProjectSelect(rec ? rec.project : '');
@@ -792,6 +805,7 @@ function saveRecord() {
     finish:      $('f-finish').value,
     received:    $('f-received').value,
     project:     pj,
+    projectAs:   pj ? ($('f-project').dataset.as || '') : '',
     owner:       ow,
     typeOfWork:  tw,
     jobDescriptions: $('f-jobdesc').value ? [$('f-jobdesc').value] : [],
@@ -1662,6 +1676,7 @@ function ppmDelRow(k) {
   const el = document.querySelector(`#pp-rows .ppm-row[data-k="${k}"]`); if (el) el.remove(); ppmRenumber();
 }
 function buildPpmSelects(rec) {                  // เฉพาะส่วน Project (Owner → Project)
+  $('pp-plant').dataset.as = (rec && rec.projectAs) || '';
   fillPpmOwner(rec ? rec.owner : '');
   fillPpmProject(rec ? rec.plant : '');
 }
@@ -1798,7 +1813,7 @@ function savePpm() {
     const rec = {
       pid: old ? old.pid : ppmNextId++,
       year: +v('pp-year') || 2026, month: +v('pp-month') || 1, no: old ? old.no : nextNo++,
-      plant, capacity: numOr($('pp-cap').value), unit: $('pp-unit').value.trim()||'MW.',
+      plant, projectAs: plant ? ($('pp-plant').dataset.as || '') : '', capacity: numOr($('pp-cap').value), unit: $('pp-unit').value.trim()||'MW.',
       owner, activity: v('pp-activity').trim(), type: v('pp-type').trim()||'QPM', round: v('pp-round').trim(),
       budget: numOr(v('pp-budget'))||0, actual: numOr(v('pp-actual'))||0,
       progress: Math.max(0, Math.min(100, +v('pp-progress')||0))/100,

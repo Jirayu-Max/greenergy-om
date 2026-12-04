@@ -1149,3 +1149,4 @@ body[data-tab="leave"] .content { max-width: none; }
 .pk-opt { display: flex; flex-direction: column; line-height: 1.25; padding: 6px 10px; border-radius: 7px; cursor: pointer; }
 .pk-opt:hover { background: #eef5f0; } .pk-opt.on { background: #e5f0e8; box-shadow: inset 3px 0 0 #35654E; }
 .pk-opt.pk-none { color: #8a8f88; font-size: 12.5px; } .pk-empty { padding: 10px; color: #8a8f88; font-size: 13px; }
+.pk-opt { flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; } .pk-tag { font-size: 10px; font-weight: 700; color: #8a8f88; border: 1px solid #e3ded2; border-radius: 5px; padding: 0 5px; }
