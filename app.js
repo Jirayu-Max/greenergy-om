@@ -595,6 +595,54 @@ function fillOwnerSelect(cur) {
 // แสดงโครงการเป็น Ref.code (ERP) + Project code (OM) เช่น "Ryobi · 2024OM-RYOBI" (ไม่มีรหัส → ใช้ชื่อ) — ค่าที่บันทึกยังเป็นชื่อโครงการ
 function pjCodes(name) { const p = (pjRecords || []).find(x => x.name === name); return p ? [p.refErp, p.codeOm].map(x => String(x || '').trim()).filter(Boolean) : []; }
 function pjOptLabel(name) { const c = pjCodes(name); return c.length ? c.join(' · ') : name; }
+// ── Drop-down Project แบบ 2 บรรทัด (Ref.code (ERP) / Project code (OM)) วางทับ <select> เดิม — select ยังเก็บค่าและยิง onchange เหมือนเดิม ──
+function pjTwoLine(name) {
+  const p = (pjRecords || []).find(x => x.name === name), a = p ? String(p.refErp || '').trim() : '', b = p ? String(p.codeOm || '').trim() : '';
+  return a || b ? [a || b, a && b ? b : ''] : [name, ''];
+}
+function pjPickerInit(id) {
+  const sel = $(id); if (!sel || sel.dataset.pk) return;
+  sel.dataset.pk = '1'; sel.classList.add('pk-hidden');
+  const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'pk-btn'; btn.id = id + '-pk';
+  sel.after(btn);
+  btn.addEventListener('click', e => { e.stopPropagation(); if ($('pk-panel') && $('pk-panel').dataset.for === id) pjPickerClose(); else pjPickerOpen(id); });
+  new MutationObserver(() => pjPickerLabel(id)).observe(sel, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
+  sel.addEventListener('change', () => pjPickerLabel(id));
+  pjPickerLabel(id);
+}
+function pjPickerLabel(id) {
+  const sel = $(id), btn = $(id + '-pk'); if (!sel || !btn) return;
+  btn.disabled = sel.disabled; const v = sel.value;
+  if (!v) { btn.innerHTML = '<span class="pk-ph">— เลือก Project —</span>'; btn.title = ''; return; }
+  const [a, b] = pjTwoLine(v);
+  btn.innerHTML = `<span class="pk-a">${esc(a)}</span>${b ? `<span class="pk-b">${esc(b)}</span>` : ''}`; btn.title = v;
+}
+function pjPickerOpen(id) {
+  pjPickerClose();
+  const sel = $(id), btn = $(id + '-pk'), r = btn.getBoundingClientRect();
+  const pan = document.createElement('div'); pan.className = 'pk-panel'; pan.id = 'pk-panel'; pan.dataset.for = id;
+  pan.innerHTML = '<input type="text" class="pk-q" placeholder="🔍 ค้นหา Ref.code / Project code / ชื่อโครงการ"><div class="pk-list"></div>';
+  document.body.appendChild(pan);
+  const w = Math.max(r.width, 300), h = 340, below = window.innerHeight - r.bottom > h || r.top < h;
+  Object.assign(pan.style, { left: Math.min(r.left, window.innerWidth - w - 8) + 'px', width: w + 'px', top: below ? (r.bottom + 4) + 'px' : '', bottom: below ? '' : (window.innerHeight - r.top + 4) + 'px' });
+  const opts = [...sel.options].filter(o => o.value).map(o => { const [a, b] = pjTwoLine(o.value); return { v: o.value, a, b, key: (a + ' ' + b + ' ' + o.value).toLowerCase() }; });
+  const list = pan.querySelector('.pk-list'), q = pan.querySelector('.pk-q');
+  const render = () => {
+    const s = q.value.trim().toLowerCase(), hit = opts.filter(o => !s || o.key.includes(s));
+    list.innerHTML = `<div class="pk-opt pk-none" data-v="">— ไม่ระบุ —</div>` + (hit.length ? hit.map(o => `<div class="pk-opt${o.v === sel.value ? ' on' : ''}" data-v="${esc(o.v)}" title="${esc(o.v)}"><span class="pk-a">${esc(o.a)}</span>${o.b ? `<span class="pk-b">${esc(o.b)}</span>` : ''}</div>`).join('') : '<div class="pk-empty">ไม่พบโครงการ</div>');
+  };
+  const pick = v => { sel.value = v; sel.dispatchEvent(new Event('change', { bubbles: true })); pjPickerClose(); btn.focus(); };
+  list.addEventListener('click', e => { const o = e.target.closest('.pk-opt'); if (o) pick(o.dataset.v); });
+  q.addEventListener('input', render);
+  q.addEventListener('keydown', e => { if (e.key === 'Escape') { pjPickerClose(); btn.focus(); } if (e.key === 'Enter') { e.preventDefault(); const o = list.querySelector('.pk-opt:not(.pk-none)'); if (o) pick(o.dataset.v); } });
+  render(); q.focus();
+  const on = list.querySelector('.pk-opt.on'); if (on) on.scrollIntoView({ block: 'nearest' });
+}
+function pjPickerClose() { const p = $('pk-panel'); if (p) p.remove(); }
+document.addEventListener('click', e => { if (!e.target.closest('#pk-panel')) pjPickerClose(); });
+document.addEventListener('scroll', e => { if (!(e.target.closest && e.target.closest('#pk-panel'))) pjPickerClose(); }, true);
+window.addEventListener('resize', pjPickerClose);
+document.addEventListener('DOMContentLoaded', () => { pjPickerInit('f-project'); pjPickerInit('pp-plant'); });
 function fillProjectSelect(cur) {
   const ow = $('f-owner').value, seen = new Set(), names = [];
   const add = n => { if (n && !seen.has(n)) { seen.add(n); names.push(n); } };
