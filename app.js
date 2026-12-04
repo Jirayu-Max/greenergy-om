@@ -592,9 +592,9 @@ function fillOwnerSelect(cur) {
   const list = ownerList(); if (cur && !list.includes(cur)) list.unshift(cur);
   $('f-owner').innerHTML = '<option value="">— เลือก Owner —</option>' + list.map(v=>`<option value="${esc(v)}"${v===cur?' selected':''}>${esc(v)}</option>`).join('');
 }
-// ชื่อใน Drop-down Project: ชื่อ (Project code (OM) · Ref.code (ERP)) — ค่าที่บันทึกยังเป็นชื่อโครงการ
-function pjCodes(name) { const p = (pjRecords || []).find(x => x.name === name); return p ? [p.codeOm, p.refErp].map(x => String(x || '').trim()).filter(Boolean) : []; }
-function pjOptLabel(name) { const c = pjCodes(name); return c.length ? `${name}  (${c.join(' · ')})` : name; }
+// แสดงโครงการเป็น Ref.code (ERP) + Project code (OM) เช่น "Ryobi · 2024OM-RYOBI" (ไม่มีรหัส → ใช้ชื่อ) — ค่าที่บันทึกยังเป็นชื่อโครงการ
+function pjCodes(name) { const p = (pjRecords || []).find(x => x.name === name); return p ? [p.refErp, p.codeOm].map(x => String(x || '').trim()).filter(Boolean) : []; }
+function pjOptLabel(name) { const c = pjCodes(name); return c.length ? c.join(' · ') : name; }
 function fillProjectSelect(cur) {
   const ow = $('f-owner').value, seen = new Set(), names = [];
   const add = n => { if (n && !seen.has(n)) { seen.add(n); names.push(n); } };
@@ -1043,7 +1043,7 @@ function renderProjects() {
   $('pj-tbody').innerHTML = rows.length ? rows.map(p => `
     <tr class="row-click" onclick="if(!event.target.closest('button,a'))pjOpen(${p.pid})" title="คลิกเพื่อดู / แก้ไขข้อมูล">
       <td>${esc(p.no)}</td>
-      <td style="font-weight:600">${esc(p.name)}${p.codeOm || p.refErp ? `<div class="pj-codes">${p.codeOm ? `<span class="pj-code om" title="Project code (OM)">OM ${esc(p.codeOm)}</span>` : ''}${p.refErp ? `<span class="pj-code erp" title="Ref.code (ERP)">ERP ${esc(p.refErp)}</span>` : ''}</div>` : ''}${p.nameErp && p.nameErp !== p.name ? `<div class="pj-erp">ERP: ${esc(p.nameErp)}</div>` : ''}</td>
+      <td class="pj-cell" title="${esc(p.name)}">${p.refErp || p.codeOm ? `${p.refErp ? `<div class="pj-ref">${esc(p.refErp)}</div>` : ''}${p.codeOm ? `<div class="pj-om">${esc(p.codeOm)}</div>` : ''}` : `<div class="pj-ref">${esc(p.name)}</div>`}</td>
       <td style="text-align:right">${typeof p.capacity==='number'?p.capacity.toFixed(4):esc(p.capacity)}</td>
       <td>${esc(p.unit)}</td>
       <td>${esc(p.type)}</td>
@@ -1177,7 +1177,7 @@ function saveProj() {
     owner, status,
     omY: numOr($('p-omy').value), startOM: $('p-start').value, stopOM: $('p-stop').value,
     warrantyY: numOr($('p-wy').value), startWarranty: $('p-startw').value, stopWarranty: $('p-stopw').value,
-    noErp: $('p-noerp').value.trim(), refErp: $('p-referp').value.trim().toUpperCase().replace(/\s+/g, '-'), nameErp: $('p-nameerp').value.trim(), noOm: $('p-noom').value.trim(), codeOm: $('p-codeom').value.trim().toUpperCase().replace(/\s+/g, '-'),
+    noErp: $('p-noerp').value.trim(), refErp: $('p-referp').value.trim(), nameErp: $('p-nameerp').value.trim(), noOm: $('p-noom').value.trim(), codeOm: $('p-codeom').value.trim().toUpperCase().replace(/\s+/g, '-'),
     gps: $('p-gps').value.trim(), phones: collectContacts('p-phone'), emails: collectContacts('p-email'),
     boq: collectBoq(), links: collectLinks(), budgetContract: numOr($('p-budcontract').value), budgetYear: numOr($('p-budyear').value),
   };

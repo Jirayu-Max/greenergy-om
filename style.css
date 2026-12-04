@@ -1133,3 +1133,4 @@ body[data-tab="leave"] .content { max-width: none; }
 .pj-codes { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 3px; }
 .pj-code { font-size: 10.5px; font-weight: 700; font-family: Consolas, monospace; padding: 0 6px; border-radius: 5px; white-space: nowrap; }
 .pj-code.om { background: #e5f0e8; color: #1f4a39; } .pj-code.erp { background: #e7eefb; color: #2b4f8a; }
+.pj-cell .pj-ref { font-weight: 700; color: #1f3b30; white-space: nowrap; } .pj-cell .pj-om { font-size: 11.5px; color: #5d6b63; font-family: Consolas, monospace; white-space: nowrap; }
