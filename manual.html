@@ -37,7 +37,7 @@
 </head>
 <body>
 <header><div class="in">
-  <div><h1>📖 คู่มือการใช้งาน O&amp;M GREENERGY</h1><p>อัปเดตล่าสุด <b id="upd">4 ธันวาคม 2026</b> • เวอร์ชัน <b id="ver">v1.9</b> • ระบบบันทึกและวางแผนงานบำรุงรักษาของทีม O&amp;M</p></div>
+  <div><h1>📖 คู่มือการใช้งาน O&amp;M GREENERGY</h1><p>อัปเดตล่าสุด <b id="upd">4 ธันวาคม 2026</b> • เวอร์ชัน <b id="ver">v1.10</b> • ระบบบันทึกและวางแผนงานบำรุงรักษาของทีม O&amp;M</p></div>
   <a href="./">← กลับไปหน้าระบบ</a>
 </div></header>
 
@@ -62,6 +62,7 @@
   <h2>🆕 มีอะไรใหม่</h2>
   <table class="log">
     <tr><th>เวอร์ชัน</th><th>วันที่</th><th>การเปลี่ยนแปลง</th></tr>
+    <tr><td>v1.10</td><td>4 ธ.ค. 2026</td><td>ฟอร์ม Project: สลับช่อง Project code (OM) ไว้ก่อน Project name (OM) • Work Order ต่อท้าย <b>Ref.code (ERP)</b> ของโครงการด้วย</td></tr>
     <tr><td>v1.9</td><td>4 ธ.ค. 2026</td><td>Project list OM: คลิกแถวเพื่อดู/แก้ไข • ฟอร์มกว้างขึ้นแบ่ง 4 กล่อง (ข้อมูล • สถานะ • ติดต่อ • Budget) • เพิ่ม Project no./Ref.code/ชื่อ (ERP), Project no./code (OM), Start Warranty, Status Warranty • Alert Center ใช้ Stop OM และ Stop Warranty • Project code (OM) ใช้ต่อท้าย Work Order • แสดงเลขเวอร์ชันที่หัวเว็บ</td></tr>
     <tr><td>v1.8</td><td>1 ธ.ค. 2026</td><td>Resource Planning: เลือกดู <b>ทุกคน</b> หรือทีละ<b>ทีม</b> (ทีมจากรายชื่อพนักงาน) แทน Subcontractor • เพิ่มแถวรวมมีงาน/ลากี่คนต่อวัน</td></tr>
     <tr><td>v1.7</td><td>13 พ.ย. 2026</td><td>หน้าลงตารางลา: เอาตารางลารายวันออก เหลือกล่องสรุปและรายการลา</td></tr>
@@ -118,7 +119,7 @@
     <tr><td>SLA (ชม.)</td><td>เป้าหมายเวลาทำงาน</td><td>–</td></tr></table>
   <p>งานจะขึ้นในปฏิทินก็ต่อเมื่อมี Start Plan</p>
   <h3>Work Order</h3>
-  <p>รูปแบบ <code>WO-ปปดด-ลำดับ-รหัสงาน-รหัสโครงการ</code> เช่น <code>WO-2604-042-CMWTY-TAP-C</code></p>
+  <p>รูปแบบ <code>WO-ปปดด-ลำดับ-รหัสงาน-รหัสโครงการ-Ref.code</code> เช่น <code>WO-2604-042-CMWTY-TAP-C-R1234</code> (Ref.code (ERP) มาจาก Project list OM ถ้าโครงการไม่มี Ref.code จะไม่ต่อท้ายส่วนนี้)</p>
   <ul>
     <li>เว้นว่างได้ ระบบออกเลขให้เอง นับใหม่ทุกเดือน (ตามเดือนของ Start Plan หรือ Received Date)</li>
     <li>รหัสงานมาจาก Type of work เช่น Corrective Maintenance (Warranty) = CMWTY • รหัสโครงการมาจากชื่อโครงการ</li>
@@ -179,9 +180,9 @@
     <li>คลิกตัวเลขเพื่อดูรายการ • 🖨️ พิมพ์ / PDF สำหรับนำเสนอ</li></ul>
   <h3>📑 Project list OM</h3>
   <ul><li><b>คลิกแถว</b>เพื่อเปิดข้อมูลโครงการ (ผู้แก้ไขได้ = แก้ไข • ดูอย่างเดียว = ดูข้อมูล) • ปุ่มคัดลอก/แผนที่/ลิงก์ในแถวยังกดได้ตามปกติ</li>
-    <li>ฟอร์มแบ่ง 4 กล่อง: <b>1. ข้อมูล</b> (No., Project no./Ref.code/ชื่อ ERP, Project no./ชื่อ/code OM, Owner, Capacity, Unit, Project Type, ภาค อัตโนมัติ, จังหวัด, GPS) • <b>2. สถานะ</b> (OM/Y, Start/Stop OM, Status OM, Warranty Year, Start/Stop Warranty, Status Warranty อัตโนมัติ) • <b>3. ติดต่อ</b> (หลายเบอร์/หลายอีเมล) • <b>4. Budget</b> (ตามสัญญา, 1 ปี, BOQ ตาม Activity) • และลิงก์แชร์โฟลเดอร์</li>
+    <li>ฟอร์มแบ่ง 4 กล่อง: <b>1. ข้อมูล</b> (No., Project no./Ref.code/ชื่อ ERP, Project no./code/ชื่อ OM, Owner, Capacity, Unit, Project Type, ภาค อัตโนมัติ, จังหวัด, GPS) • <b>2. สถานะ</b> (OM/Y, Start/Stop OM, Status OM, Warranty Year, Start/Stop Warranty, Status Warranty อัตโนมัติ) • <b>3. ติดต่อ</b> (หลายเบอร์/หลายอีเมล) • <b>4. Budget</b> (ตามสัญญา, 1 ปี, BOQ ตาม Activity) • และลิงก์แชร์โฟลเดอร์</li>
     <li>Stop OM = Start OM + OM/Y − 1 วัน • Stop Warranty = Start Warranty + Warranty Year − 1 วัน (ไม่ใส่ Start Warranty จะใช้ Start OM)</li>
-    <li><b>Project code (OM)</b> ใช้เป็นรหัสโครงการต่อท้ายเลข Work Order (ถ้าไม่ได้ตั้งรหัสเองที่ 🔤 รหัส WO)</li>
+    <li><b>Project code (OM)</b> ใช้เป็นรหัสโครงการต่อท้ายเลข Work Order (ถ้าไม่ได้ตั้งรหัสเองที่ 🔤 รหัส WO) • <b>Ref.code (ERP)</b> ต่อท้ายเลข Work Order อีกส่วน</li>
     <li><b>🔔 Alert Center:</b> 🟠 สัญญา OM ที่กำลังจะหมดอายุ = Stop OM ภายใน 90 วัน • 🔴 หมดอายุแล้ว = เลย Stop OM • ⚠️ Warning = Stop Warranty ภายใน 30 วัน • คลิกรายการเพื่อค้นหาในตาราง</li>
     <li>รายชื่อโครงการและ Owner ที่นี่คือตัวเลือกในฟอร์มงาน — ควรเพิ่มโครงการใหม่ที่นี่ก่อน</li></ul>
 </section>

@@ -113,7 +113,7 @@ function woNext(dateStr, extra) {
   const used = [...records, ...(ppmRecords || []), ...(extra || [])].map(r => String(r.workOrder || '')).filter(w => w.startsWith(pre)).map(w => parseInt(w.slice(pre.length), 10) || 0);
   return pre + String(Math.max(0, ...used) + 1).padStart(3, '0');
 }
-// ── รูปแบบ Work Order: WO-ปปดด-ลำดับ-<รหัส Type of work>-<รหัส Project> เช่น WO-2604-042-CMWTY-TAP-C ──
+// ── รูปแบบ Work Order: WO-ปปดด-ลำดับ-<รหัส Type of work>-<รหัส Project>-<Ref.code (ERP)> เช่น WO-2604-042-CMWTY-TAP-C-R1234 ──
 const WO_WORDS = { WARRANTY: 'WTY', WTY: 'WTY' };
 function woAutoCode(name, kind) {
   const s = String(name || '').trim(); if (!s) return '';
@@ -126,7 +126,8 @@ function woAutoCode(name, kind) {
 const woCodeMap = kind => ((options.woCodes || {})[kind]) || {};
 const woCode = (kind, name) => String(woCodeMap(kind)[name] || '').trim() || (kind === 'project' && String(((pjRecords || []).find(p => p.name === name) || {}).codeOm || '').trim()) || woAutoCode(name, kind);
 const WO_BASE = /^(WO-\d{4}-\d{3,})/;
-function woCompose(base, type, project) { const sx = [woCode('type', type), woCode('project', project)].filter(Boolean).join('-'); return sx ? `${base}-${sx}` : base; }
+const woRefCode = project => String(((pjRecords || []).find(p => p.name === project) || {}).refErp || '').trim().toUpperCase().replace(/\s+/g, '-');   // Ref.code (ERP) จาก Project list OM
+function woCompose(base, type, project) { const sx = [woCode('type', type), woCode('project', project), woRefCode(project)].filter(Boolean).join('-'); return sx ? `${base}-${sx}` : base; }
 // เลขที่พิมพ์เองแบบอื่นคงไว้ • ว่าง → ออกเลขใหม่ • รูปแบบ WO-ปปดด-### → คงเลขเดิม ต่อท้ายรหัสตาม Type of work / Project ปัจจุบัน
 function woFor(cur, dateStr, type, project, extra) {
   const c = String(cur || '').trim(), m = WO_BASE.exec(c);
@@ -1173,7 +1174,7 @@ function saveProj() {
     owner, status,
     omY: numOr($('p-omy').value), startOM: $('p-start').value, stopOM: $('p-stop').value,
     warrantyY: numOr($('p-wy').value), startWarranty: $('p-startw').value, stopWarranty: $('p-stopw').value,
-    noErp: $('p-noerp').value.trim(), refErp: $('p-referp').value.trim(), nameErp: $('p-nameerp').value.trim(), noOm: $('p-noom').value.trim(), codeOm: $('p-codeom').value.trim().toUpperCase().replace(/\s+/g, '-'),
+    noErp: $('p-noerp').value.trim(), refErp: $('p-referp').value.trim().toUpperCase().replace(/\s+/g, '-'), nameErp: $('p-nameerp').value.trim(), noOm: $('p-noom').value.trim(), codeOm: $('p-codeom').value.trim().toUpperCase().replace(/\s+/g, '-'),
     gps: $('p-gps').value.trim(), phones: collectContacts('p-phone'), emails: collectContacts('p-email'),
     boq: collectBoq(), links: collectLinks(), budgetContract: numOr($('p-budcontract').value), budgetYear: numOr($('p-budyear').value),
   };
