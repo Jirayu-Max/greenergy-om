@@ -124,7 +124,7 @@ function woAutoCode(name, kind) {
   return words.map(w => WO_WORDS[w] || (/^\d+$/.test(w) ? w : w[0])).join('');
 }
 const woCodeMap = kind => ((options.woCodes || {})[kind]) || {};
-const woCode = (kind, name) => String(woCodeMap(kind)[name] || '').trim() || woAutoCode(name, kind);
+const woCode = (kind, name) => String(woCodeMap(kind)[name] || '').trim() || (kind === 'project' && String(((pjRecords || []).find(p => p.name === name) || {}).codeOm || '').trim()) || woAutoCode(name, kind);
 const WO_BASE = /^(WO-\d{4}-\d{3,})/;
 function woCompose(base, type, project) { const sx = [woCode('type', type), woCode('project', project)].filter(Boolean).join('-'); return sx ? `${base}-${sx}` : base; }
 // เลขที่พิมพ์เองแบบอื่นคงไว้ • ว่าง → ออกเลขใหม่ • รูปแบบ WO-ปปดด-### → คงเลขเดิม ต่อท้ายรหัสตาม Type of work / Project ปัจจุบัน
@@ -846,6 +846,8 @@ function pjMigrate(p) {
   if (!Array.isArray(p.boq)) p.boq = [];
   if (p.budgetContract == null) p.budgetContract = '';
   if (p.budgetYear == null) p.budgetYear = '';
+  ['noErp', 'refErp', 'nameErp', 'noOm', 'codeOm'].forEach(k => { if (p[k] == null) p[k] = ''; });
+  if (p.startWarranty == null) p.startWarranty = p.stopWarranty ? (p.startOM || '') : '';   // เดิม Warranty นับจาก Start OM
   return p;
 }
 function omExpiryOf(p) { return p.stopOM ? String(p.stopOM).slice(0,4) : ''; }
@@ -1007,21 +1009,20 @@ function renderAlertCenter() {
   const el = $('alert-center'); if (!el) return;
   const t0 = new Date(today() + 'T00:00:00'), expired = [], soon = [], warn = [];
   (pjRecords||[]).forEach(p => {
-    [['stopOM','OM สิ้นสุด'],['stopWarranty','Warranty สิ้นสุด']].forEach(([f, lbl]) => {
+    [['stopOM','Stop OM'],['stopWarranty','Stop Warranty']].forEach(([f, lbl]) => {
       const d = pjDate(p[f]); if (!d) return;
       const left = Math.round((d - t0) / 864e5), it = {p, lbl, date: p[f], left, om: f==='stopOM'};
-      if (left < 0) { if (f==='stopOM') expired.push(it); }
-      else if (left <= 30) warn.push(it);
-      else if (left <= 90 && f==='stopOM') soon.push(it);
+      if (f === 'stopOM') { if (left < 0) expired.push(it); else if (left <= 90) soon.push(it); }   // สัญญา OM: ดูที่ Stop OM
+      else if (left >= 0 && left <= 30) warn.push(it);                                              // Warning: ดูที่ Stop Warranty
     });
   });
   const by = (a,b) => a.left - b.left; expired.sort((a,b)=>b.left-a.left); soon.sort(by); warn.sort(by);
   const col = (cls, ttl, hint, list, fmt) => `<div class="al-col ${cls}"><div class="al-h"><b>${ttl}</b><span class="al-n">${list.length}</span></div><div class="al-hint">${hint}</div>
     <div class="al-list">${list.length ? list.map(it=>`<div class="al-it" onclick="alertGo(this.dataset.n)" data-n="${esc(it.p.name)}"><span class="al-nm">${esc(it.p.name)}</span><span class="al-d">${esc(it.lbl)} · ${esc(it.date)}</span><span class="al-b">${fmt(it)}</span></div>`).join('') : '<div class="al-none">ไม่มีรายการ ✓</div>'}</div></div>`;
   el.innerHTML = `<div class="al-title">🔔 Alert Center <span class="hint">(คลิกรายการเพื่อค้นหาในตาราง)</span></div><div class="al-grid">
-    ${col('al-soon','🟠 สัญญา OM ที่กำลังจะหมดอายุ','เหลือ 31–90 วัน',soon,it=>`อีก ${it.left} วัน`)}
+    ${col('al-soon','🟠 สัญญา OM ที่กำลังจะหมดอายุ','Stop OM ภายใน 90 วัน',soon,it=>it.left===0?'วันนี้':`อีก ${it.left} วัน`)}
     ${col('al-exp','🔴 สัญญา OM หมดอายุแล้ว','เลยกำหนดสิ้นสุด OM',expired,it=>`เกิน ${-it.left} วัน`)}
-    ${col('al-warn','⚠️ Warning ภายใน 30 วัน','OM / Warranty สิ้นสุด',warn,it=>it.left===0?'วันนี้':`อีก ${it.left} วัน`)}</div>`;
+    ${col('al-warn','⚠️ Warning ภายใน 30 วัน','Stop Warranty ภายใน 30 วัน',warn,it=>it.left===0?'วันนี้':`อีก ${it.left} วัน`)}</div>`;
 }
 function alertGo(n) { pSrch = n; $('pj-srch').value = n; renderProjects(); }
 function renderProjects() {
@@ -1036,9 +1037,10 @@ function renderProjects() {
   $('pj-ppm').textContent     = rows.filter(p=>p.status==='PPM').length;
   $('pj-count').textContent   = rows.length + ' โปรเจกต์';
   $('pj-tbody').innerHTML = rows.length ? rows.map(p => `
-    <tr>
+    <tr class="row-click" onclick="if(!event.target.closest('button,a'))pjOpen(${p.pid})" title="คลิกเพื่อดู / แก้ไขข้อมูล">
       <td>${esc(p.no)}</td>
-      <td style="font-weight:600">${esc(p.name)}</td>
+      <td style="font-weight:600">${esc(p.name)}${p.nameErp && p.nameErp !== p.name ? `<div class="pj-erp">ERP: ${esc(p.nameErp)}</div>` : ''}</td>
+      <td style="white-space:nowrap">${p.codeOm ? `<span class="wo-chip">${esc(p.codeOm)}</span>` : '<span style="color:#ccc">–</span>'}</td>
       <td style="text-align:right">${typeof p.capacity==='number'?p.capacity.toFixed(4):esc(p.capacity)}</td>
       <td>${esc(p.unit)}</td>
       <td>${esc(p.type)}</td>
@@ -1050,6 +1052,7 @@ function renderProjects() {
       <td>${esc(p.startOM)}</td>
       <td>${esc(p.stopOM)}</td>
       <td style="text-align:center">${esc(p.warrantyY)}</td>
+      <td>${esc(p.startWarranty)}</td>
       <td>${esc(p.stopWarranty)}</td>
       <td style="white-space:nowrap">${p.gps?`<button class="btn-mini" data-copy="${esc(p.gps)}" onclick="copyShare(this.dataset.copy)" title="คัดลอกพิกัด">📋 คัดลอก</button> <a class="btn-mini" href="https://www.google.com/maps?q=${encodeURIComponent(p.gps)}" target="_blank" title="เปิดแผนที่">🗺️ แผนที่</a>`:'<span style="color:#ccc">–</span>'}</td>
       <td style="font-size:11px">${contactCell(p)}</td>
@@ -1059,7 +1062,7 @@ function renderProjects() {
         <button class="btn-edit" onclick="openEditProj(${p.pid})">✏️</button>
         <button class="btn-del"  onclick="delProj(${p.pid})">🗑️</button>
       </td>
-    </tr>`).join('') : '<tr><td colspan="19" class="empty">ไม่พบโปรเจกต์</td></tr>';
+    </tr>`).join('') : '<tr><td colspan="21" class="empty">ไม่พบโปรเจกต์</td></tr>';
 }
 // ═══ จังหวัด (77) → ภาค ═══
 const TH_REGIONS = {
@@ -1092,9 +1095,42 @@ function pjAddYears(iso, y) {
   d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10);
 }
 function pjCalcStops(clearIfEmpty) {
-  const st = $('p-start').value, om = pjAddYears(st, +$('p-omy').value), wr = pjAddYears(st, +$('p-wy').value);
+  const st = $('p-start').value, sw = $('p-startw').value || st, om = pjAddYears(st, +$('p-omy').value), wr = pjAddYears(sw, +$('p-wy').value);
   if (om || clearIfEmpty) $('p-stop').value = om;
   if (wr || clearIfEmpty) $('p-stopw').value = wr;
+  $('p-wstatus').innerHTML = pjWStatus($('p-stopw').value);
+}
+// สถานะประกัน (คำนวณจาก Stop Warranty)
+function pjWStatus(stop) {
+  const d = pjDate(stop); if (!d) return '<span style="color:#aaa">–</span>';
+  const left = Math.round((d - new Date(today() + 'T00:00:00')) / 864e5);
+  return left < 0 ? `<span class="badge b-high">หมดประกันแล้ว</span> <small>${-left} วัน</small>` : `<span class="badge ${left <= 30 ? 'b-inprog' : 'b-done'}">อยู่ในประกัน</span> <small>เหลือ ${left} วัน</small>`;
+}
+// คลิกแถว: ผู้แก้ไขได้ → ฟอร์มแก้ไข • ดูอย่างเดียว → ดูข้อมูล
+function pjOpen(pid) { if (cpCanEdit()) openEditProj(pid); else pjView(pid); }
+function pjSetReadonly(ro) {
+  document.querySelectorAll('#proj-modal .modal-body input, #proj-modal .modal-body select, #proj-modal .modal-body button').forEach(el => { el.disabled = ro && !/📋|🗺️|↗/.test(el.textContent || ''); });
+  $('proj-save').style.display = ro ? 'none' : ''; $('proj-del').style.display = ro || !editPid ? 'none' : '';
+}
+function pjFillForm(p) {
+  fillManaged('p-owner',  options.pjOwner,  p.owner);
+  fillManaged('p-status', options.pjStatus, p.status);
+  $('p-no').value=p.no; $('p-name').value=p.name; $('p-cap').value=p.capacity; $('p-unit').value=p.unit||'MW';
+  $('p-noerp').value=p.noErp||''; $('p-referp').value=p.refErp||''; $('p-nameerp').value=p.nameErp||''; $('p-noom').value=p.noOm||''; $('p-codeom').value=p.codeOm||'';
+  $('p-type').value=p.type; pjSetProvince(p.province); $('p-region').value=p.region||pjRegionOf(p.province)||'';
+  $('p-omy').value=p.omY; $('p-start').value=p.startOM; $('p-stop').value=p.stopOM;
+  $('p-wy').value=p.warrantyY; $('p-startw').value=p.startWarranty||''; $('p-stopw').value=p.stopWarranty; $('p-wstatus').innerHTML = pjWStatus(p.stopWarranty);
+  $('p-gps').value = p.gps || '';
+  $('p-phones').innerHTML = ''; (p.phones||[]).forEach(v=>addContactVal('p-phones','p-phone',v));
+  $('p-emails').innerHTML = ''; (p.emails||[]).forEach(v=>addContactVal('p-emails','p-email',v));
+  $('p-links').innerHTML = ''; if (Array.isArray(p.links) && p.links.length) p.links.forEach(l=>addLinkRow(l.label, l.url)); else addLinkRow();
+  $('p-boq').innerHTML = ''; if (p.boq && p.boq.length) p.boq.forEach(b=>addBoqRow(b.activity, b.amount)); else addBoqRow();
+  $('p-budcontract').value = p.budgetContract||''; $('p-budyear').value = p.budgetYear||'';
+}
+function pjView(pid) {
+  const p = pjRecords.find(x=>x.pid===pid); if (!p) return;
+  editPid = pid; $('proj-title').textContent = '📄 ข้อมูล Project — ' + p.name;
+  pjFillForm(p); pjSetReadonly(true); $('proj-modal').classList.add('open');
 }
 function openAddProj() {
   pjSetProvince('');
@@ -1110,25 +1146,16 @@ function openAddProj() {
   $('p-boq').innerHTML = ''; addBoqRow();
   $('p-links').innerHTML = ''; addLinkRow();
   $('p-budcontract').value = ''; $('p-budyear').value = '';
+  ['p-noerp', 'p-referp', 'p-nameerp', 'p-noom', 'p-codeom', 'p-startw'].forEach(id => { $(id).value = ''; }); $('p-wstatus').innerHTML = pjWStatus('');
+  pjSetReadonly(false);
   $('proj-modal').classList.add('open');
 }
 function openEditProj(pid) {
   const p = pjRecords.find(x=>x.pid===pid);
   if (!p) return;
   editPid = pid;
-  $('proj-title').textContent = '✏️ แก้ไข Project';
-  fillManaged('p-owner',  options.pjOwner,  p.owner);
-  fillManaged('p-status', options.pjStatus, p.status);
-  $('p-no').value=p.no; $('p-name').value=p.name; $('p-cap').value=p.capacity; $('p-unit').value=p.unit||'MW';
-  $('p-type').value=p.type; pjSetProvince(p.province); $('p-region').value=p.region||pjRegionOf(p.province)||'';
-  $('p-omy').value=p.omY; $('p-start').value=p.startOM; $('p-stop').value=p.stopOM;
-  $('p-wy').value=p.warrantyY; $('p-stopw').value=p.stopWarranty;
-  $('p-gps').value = p.gps || '';
-  $('p-phones').innerHTML = ''; (p.phones||[]).forEach(v=>addContactVal('p-phones','p-phone',v));
-  $('p-emails').innerHTML = ''; (p.emails||[]).forEach(v=>addContactVal('p-emails','p-email',v));
-  $('p-links').innerHTML = ''; if (Array.isArray(p.links) && p.links.length) p.links.forEach(l=>addLinkRow(l.label, l.url)); else addLinkRow();
-  $('p-boq').innerHTML = ''; if (p.boq && p.boq.length) p.boq.forEach(b=>addBoqRow(b.activity, b.amount)); else addBoqRow();
-  $('p-budcontract').value = p.budgetContract||''; $('p-budyear').value = p.budgetYear||'';
+  $('proj-title').textContent = '✏️ แก้ไข Project — ' + p.name;
+  pjFillForm(p); pjSetReadonly(false);
   $('proj-modal').classList.add('open');
 }
 function closeProj() { $('proj-modal').classList.remove('open'); }
@@ -1145,14 +1172,15 @@ function saveProj() {
     type: $('p-type').value.trim(), region: $('p-region').value.trim(), province: $('p-province').value.trim(),
     owner, status,
     omY: numOr($('p-omy').value), startOM: $('p-start').value, stopOM: $('p-stop').value,
-    warrantyY: numOr($('p-wy').value), stopWarranty: $('p-stopw').value,
+    warrantyY: numOr($('p-wy').value), startWarranty: $('p-startw').value, stopWarranty: $('p-stopw').value,
+    noErp: $('p-noerp').value.trim(), refErp: $('p-referp').value.trim(), nameErp: $('p-nameerp').value.trim(), noOm: $('p-noom').value.trim(), codeOm: $('p-codeom').value.trim().toUpperCase().replace(/\s+/g, '-'),
     gps: $('p-gps').value.trim(), phones: collectContacts('p-phone'), emails: collectContacts('p-email'),
     boq: collectBoq(), links: collectLinks(), budgetContract: numOr($('p-budcontract').value), budgetYear: numOr($('p-budyear').value),
   };
   if (owner  && !options.pjOwner.includes(owner))   options.pjOwner.push(owner);
   if (status && !options.pjStatus.includes(status)) options.pjStatus.push(status);
   saveOpts();
-  if (editPid) pjRecords[pjRecords.findIndex(x=>x.pid===editPid)] = rec;
+  if (editPid) { const old = pjRecords.find(x=>x.pid===editPid) || {}; Object.keys(old).forEach(k => { if (!(k in rec)) rec[k] = old[k]; }); pjRecords[pjRecords.findIndex(x=>x.pid===editPid)] = rec; }
   else pjRecords.push(rec);
   pjSave();
   closeProj();
@@ -1162,7 +1190,7 @@ function saveProj() {
 function delProj(pid) {
   if (!confirm('ต้องการลบ Project นี้?')) return;
   pjRecords = pjRecords.filter(p=>p.pid!==pid);
-  pjSave();
+  pjSave(); closeProj();
   projInit();
   renderProjects();
 }
