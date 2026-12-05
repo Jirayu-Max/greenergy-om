@@ -124,7 +124,7 @@ function woAutoCode(name, kind) {
   return words.map(w => WO_WORDS[w] || (/^\d+$/.test(w) ? w : w[0])).join('');
 }
 const woCodeMap = kind => ((options.woCodes || {})[kind]) || {};
-const woCode = (kind, name) => String(woCodeMap(kind)[name] || '').trim() || (kind === 'project' && String(((pjRecords || []).find(p => p.name === name) || {}).codeOm || '').trim()) || woAutoCode(name, kind);
+const woCode = (kind, name) => String(woCodeMap(kind)[name] || '').trim() || (kind === 'project' && String(((pjRecords || []).find(p => p.name === name) || {}).codeOm || '').trim().replace(/\s+/g, '-')) || woAutoCode(name, kind);
 const WO_BASE = /^(WO-\d{4}-\d{3,})/;
 const woRefCode = project => String(((pjRecords || []).find(p => p.name === project) || {}).refErp || '').trim().toUpperCase().replace(/\s+/g, '-');   // Ref.code (ERP) จาก Project list OM
 function woCompose(base, type, project) { const sx = [woCode('type', type), woCode('project', project), woRefCode(project)].filter(Boolean).join('-'); return sx ? `${base}-${sx}` : base; }

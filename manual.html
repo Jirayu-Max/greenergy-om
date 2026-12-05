@@ -37,7 +37,7 @@
 </head>
 <body>
 <header><div class="in">
-  <div><h1>📖 คู่มือการใช้งาน O&amp;M GREENERGY</h1><p>อัปเดตล่าสุด <b id="upd">4 ธันวาคม 2026</b> • เวอร์ชัน <b id="ver">v1.11</b> • ระบบบันทึกและวางแผนงานบำรุงรักษาของทีม O&amp;M</p></div>
+  <div><h1>📖 คู่มือการใช้งาน O&amp;M GREENERGY</h1><p>อัปเดตล่าสุด <b id="upd">5 ธันวาคม 2026</b> • เวอร์ชัน <b id="ver">v1.12</b> • ระบบบันทึกและวางแผนงานบำรุงรักษาของทีม O&amp;M</p></div>
   <a href="./">← กลับไปหน้าระบบ</a>
 </div></header>
 
@@ -62,6 +62,7 @@
   <h2>🆕 มีอะไรใหม่</h2>
   <table class="log">
     <tr><th>เวอร์ชัน</th><th>วันที่</th><th>การเปลี่ยนแปลง</th></tr>
+    <tr><td>v1.12</td><td>5 ธ.ค. 2026</td><td>Project list OM: ปุ่ม <b>📥 นำเข้าจาก Excel</b> อัปเดตข้อมูลโครงการจากไฟล์ 10 Customer database (จับคู่ด้วยชื่อโครงการ ข้ามช่องที่ว่าง ตรวจก่อนบันทึก)</td></tr>
     <tr><td>v1.11</td><td>4 ธ.ค. 2026</td><td>Project list OM: ช่อง Project แสดง Ref.code (ERP) และ Project code (OM) เช่น Ryobi / 2024OM-RYOBI • Drop-down Project ในฟอร์ม Corrective maintenance และ Plan PM &amp; AN แยก Ref.code และ Project code เป็นคนละบรรทัด เลือกอันไหนช่องแสดงอันนั้น พร้อมช่องค้นหา</td></tr>
     <tr><td>v1.10</td><td>4 ธ.ค. 2026</td><td>ฟอร์ม Project: สลับช่อง Project code (OM) ไว้ก่อน Project name (OM) • Work Order ต่อท้าย <b>Ref.code (ERP)</b> ของโครงการด้วย • แก้ช่องที่ว่างในฟอร์มขึ้นคำว่า "undefined"</td></tr>
     <tr><td>v1.9</td><td>4 ธ.ค. 2026</td><td>Project list OM: คลิกแถวเพื่อดู/แก้ไข • ฟอร์มกว้างขึ้นแบ่ง 4 กล่อง (ข้อมูล • สถานะ • ติดต่อ • Budget) • เพิ่ม Project no./Ref.code/ชื่อ (ERP), Project no./code (OM), Start Warranty, Status Warranty • Alert Center ใช้ Stop OM และ Stop Warranty • Project code (OM) ใช้ต่อท้าย Work Order • แสดงเลขเวอร์ชันที่หัวเว็บ</td></tr>
@@ -185,6 +186,7 @@
     <li>ฟอร์มแบ่ง 4 กล่อง: <b>1. ข้อมูล</b> (No., Project no./Ref.code/ชื่อ ERP, Project no./code/ชื่อ OM, Owner, Capacity, Unit, Project Type, ภาค อัตโนมัติ, จังหวัด, GPS) • <b>2. สถานะ</b> (OM/Y, Start/Stop OM, Status OM, Warranty Year, Start/Stop Warranty, Status Warranty อัตโนมัติ) • <b>3. ติดต่อ</b> (หลายเบอร์/หลายอีเมล) • <b>4. Budget</b> (ตามสัญญา, 1 ปี, BOQ ตาม Activity) • และลิงก์แชร์โฟลเดอร์</li>
     <li>Stop OM = Start OM + OM/Y − 1 วัน • Stop Warranty = Start Warranty + Warranty Year − 1 วัน (ไม่ใส่ Start Warranty จะใช้ Start OM)</li>
     <li><b>Project code (OM)</b> ใช้เป็นรหัสโครงการต่อท้ายเลข Work Order (ถ้าไม่ได้ตั้งรหัสเองที่ 🔤 รหัส WO) • <b>Ref.code (ERP)</b> ต่อท้ายเลข Work Order อีกส่วน</li>
+    <li><b>📥 นำเข้าจาก Excel:</b> เลือกไฟล์ <b>10 Customer database.xlsx</b> (แผ่น Customer data) → ระบบจับคู่กับโครงการในเว็บด้วยชื่อ (ต้องตรงกับ Project name (OM), Project / O&amp;M service, Project name (ERP), Project code (OM) หรือ Ref.code (ERP)) → หน้าต่างตรวจแสดงทีละโครงการว่าช่องไหนเปลี่ยนจากอะไรเป็นอะไร ติ๊กเลือกกลุ่มข้อมูลที่ต้องการ แล้วกด 💾 นำเข้าและบันทึก • ช่องที่ Excel ว่างไม่ทับของเดิม • จังหวัดภาษาอังกฤษแปลงเป็นภาษาไทยให้ • เลือกเพิ่มโครงการที่มีใน Excel แต่ไม่มีในเว็บได้ • ไฟล์อ่านในเครื่องเท่านั้น ไม่ถูกอัปโหลด</li>
     <li><b>🔔 Alert Center:</b> 🟠 สัญญา OM ที่กำลังจะหมดอายุ = Stop OM ภายใน 90 วัน • 🔴 หมดอายุแล้ว = เลย Stop OM • ⚠️ Warning = Stop Warranty ภายใน 30 วัน • คลิกรายการเพื่อค้นหาในตาราง</li>
     <li>รายชื่อโครงการและ Owner ที่นี่คือตัวเลือกในฟอร์มงาน — ควรเพิ่มโครงการใหม่ที่นี่ก่อน</li></ul>
 </section>
