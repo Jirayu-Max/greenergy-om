@@ -127,7 +127,26 @@ const woCodeMap = kind => ((options.woCodes || {})[kind]) || {};
 const woCode = (kind, name) => String(woCodeMap(kind)[name] || '').trim() || (kind === 'project' && String(((pjRecords || []).find(p => p.name === name) || {}).codeOm || '').trim().replace(/\s+/g, '-')) || woAutoCode(name, kind);
 const WO_BASE = /^(WO-\d{4}-\d{3,})/;
 const woRefCode = project => String(((pjRecords || []).find(p => p.name === project) || {}).refErp || '').trim().toUpperCase().replace(/\s+/g, '-');   // Ref.code (ERP) จาก Project list OM
-function woCompose(base, type, project) { const sx = [woCode('type', type), woCode('project', project), woRefCode(project)].filter(Boolean).join('-'); return sx ? `${base}-${sx}` : base; }
+// ตัดรหัสที่ซ้ำกันออก เช่น Project code 2024OM-RYOBI + Ref.code RYOBI → ...-2024OM-RYOBI (ไม่ใช่ ...-2024OM-RYOBI-RYOBI)
+function woCompose(base, type, project) {
+  project = pjCanon(project); const out = [];
+  [woCode('type', type), woCode('project', project), woRefCode(project)].filter(Boolean).forEach(p => { const P = '-' + p.toUpperCase() + '-'; if (!out.some(o => ('-' + o.toUpperCase() + '-').includes(P))) out.push(p); });
+  return out.length ? `${base}-${out.join('-')}` : base;
+}
+// เลขเดิมที่มีชื่อซ้ำท้าย (เช่น ...-2024OM-RYOBI-RYOBI) → ตัดส่วนที่ซ้ำออก (เลขลำดับและรหัสอื่นไม่เปลี่ยน)
+function woDedupe(wo) {
+  const m = WO_BASE.exec(String(wo || '')); if (!m) return wo;
+  const seg = String(wo).slice(m[1].length).split('-').filter(Boolean);
+  for (let changed = true; changed;) {
+    changed = false;
+    for (let k = 1; k <= 3 && !changed; k++) {
+      if (seg.length < 2 * k) continue;
+      const a = seg.slice(-2 * k, -k).join('-').toUpperCase(), b = seg.slice(-k).join('-').toUpperCase();
+      if (a === b) { seg.splice(-k, k); changed = true; }
+    }
+  }
+  return seg.length ? `${m[1]}-${seg.join('-')}` : m[1];
+}
 // เลขที่พิมพ์เองแบบอื่นคงไว้ • ว่าง → ออกเลขใหม่ • รูปแบบ WO-ปปดด-### → คงเลขเดิม ต่อท้ายรหัสตาม Type of work / Project ปัจจุบัน
 function woFor(cur, dateStr, type, project, extra) {
   const c = String(cur || '').trim(), m = WO_BASE.exec(c);
@@ -597,7 +616,32 @@ function pjCodes(name) { const p = (pjRecords || []).find(x => x.name === name);
 function pjOptLabel(name) { const c = pjCodes(name); return c.length ? c.join(' · ') : name; }
 // ── Drop-down Project: Ref.code (ERP) และ Project code (OM) แยกเป็นคนละบรรทัด เลือกอันไหนแสดงอันนั้น ──
 // <select> เดิมยังเก็บค่า (ชื่อโครงการ) และยิง onchange • ชื่อที่เลือกเก็บใน select.dataset.as = 'ref' | 'code' | 'name' แล้วบันทึกเป็น projectAs
+// ── ชื่อโครงการให้ตรงกับ Project list OM: RYOBI / Ryobi / 2024OM-RYOBI → ชื่อโครงการเดียวกัน (แสดงเป็น Project code / Ref.code ตามแท็บ) ──
+const pjKey = s => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+function pjCanon(name) {
+  const n = pjKey(name); if (!n) return name;
+  const list = pjRecords || [];
+  if (list.some(p => p.name === name)) return name;
+  const hit = list.find(p => pjKey(p.name) === n) || list.find(p => [p.codeOm, p.refErp, p.nameErp].some(x => x && pjKey(x) === n));
+  return hit ? hit.name : name;
+}
+// ปรับข้อมูลเดิม: ชื่อโครงการเป็นชื่อเดียวกับ Project list OM และตัดชื่อซ้ำท้ายเลข Work Order — เฉพาะผู้มีสิทธิ์แก้ไข
+function dataUnify() {
+  if (typeof cpCanEdit === 'function' && !cpCanEdit()) return;
+  let nP = 0, nW = 0;
+  (ppmRecords || []).forEach(r => { const c = pjCanon(r.plant); if (c !== r.plant) { r.plant = c; nP++; } const w = woDedupe(r.workOrder); if (w !== r.workOrder) { r.workOrder = w; nW++; } });
+  let rP = 0, rW = 0;
+  (records || []).forEach(r => { const c = pjCanon(r.project); if (c !== r.project) { r.project = c; rP++; } const w = woDedupe(r.workOrder); if (w !== r.workOrder) { r.workOrder = w; rW++; } });
+  let oC = false;
+  ['project', 'ppmProject'].forEach(k => { if (!Array.isArray(options[k])) return; const v = uniq(options[k].map(pjCanon)); if (v.length !== options[k].length || v.some((x, i) => x !== options[k][i])) { options[k] = v; oC = true; } });
+  if (nP || nW) ppmSaveStore();
+  if (rP || rW) save();
+  if (oC) saveOpts();
+  if (nP + nW + rP + rW) toast(`ปรับข้อมูลให้ตรงกัน: ชื่อโครงการ ${nP + rP} งาน • ตัดชื่อซ้ำในเลข WO ${nW + rW} งาน`);
+}
+
 function pjLabelAs(name, as) {
+  name = pjCanon(name);
   const p = (pjRecords || []).find(x => x.name === name), ref = p ? String(p.refErp || '').trim() : '', code = p ? String(p.codeOm || '').trim() : '';
   if (as === 'ref' && ref) return ref;
   if (as === 'code' && code) return code;
@@ -1537,6 +1581,7 @@ function ppmTypeChip(t) {
 }
 function planpmInit() {
   ppmLoad();
+  dataUnify();
   const owners = uniq(ppmRecords.map(r=>r.owner)).sort();
   const types  = uniq(ppmRecords.map(r=>r.type)).sort();
   const acts   = uniq(ppmRecords.map(r=>r.activity)).sort();

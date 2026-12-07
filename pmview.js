@@ -268,6 +268,7 @@ function pvCanon(a) {
 }
 const pvCanonEq = (a, b) => !!a && !!b && (a === b || (a === 'ins' && /^ins(ac|dc)$/.test(b)) || (b === 'ins' && /^ins(ac|dc)$/.test(a)));
 function pvSamePlant(x, p) {
+  if (pjCanon(x) === pjCanon(p)) return true;
   const pj = (pjRecords || []).find(q => q.name === p) || {}, set = new Set([p, pj.codeOm, pj.refErp, pj.nameErp].filter(Boolean).map(pvNorm));
   return set.has(pvNorm(x));
 }
