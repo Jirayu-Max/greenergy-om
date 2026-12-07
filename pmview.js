@@ -107,14 +107,14 @@ function pvRender() {
   $('pv-k-late').textContent = rows.filter(r => pvState(r).k === 'late').length;
   $('pv-k-soon').textContent = rows.filter(r => pvState(r).soon).length;
   // ตาราง
-  const no = new Map(all.map((r, i) => [r.pid, i + 1])), ed = cpCanEdit();
+  const no = new Map(all.map((r, i) => [r.pid, i + 1])), ed = cpCanEdit(), rmap = ppmRoundMap();
   $('pv-tbody').innerHTML = rows.length ? rows.map(r => {
     const st = pvState(r), open = pvOpen.has(r.pid), has = Array.isArray(r.subs) && r.subs.length;
     let h = `<tr class="pv-row${open ? ' open' : ''}${st.k === 'done' ? ' done' : ''}" onclick="pvRowClick(event,${r.pid})" title="${has ? 'คลิกเพื่อดู/ซ่อนงานย่อย' : 'คลิกเพื่อแก้ไข'}">
-      <td class="c">${has ? `<span class="pv-car">${open ? '▾' : '▸'}</span>` : ''}${r.month || '-'}</td><td class="c">${no.get(r.pid)}</td>
+      <td class="c nw">${has ? `<span class="pv-car">${open ? '▾' : '▸'}</span>` : ''}${ppmMonthTxt(r)}</td><td class="c">${no.get(r.pid)}</td>
       <td style="font-weight:600" title="${esc(r.plant)}">${esc(pmProj(r.plant))}</td><td class="nw">${woCell(r.workOrder)}</td>
       <td class="r">${r.capacity ? (+r.capacity).toFixed(4) : '-'}</td><td>${esc(r.owner) || '-'}</td><td>${esc(r.activity) || '-'}</td>
-      <td class="c">${ppmTypeChip(r.type)}</td><td class="c">${esc(r.round || '-')}${r.roundTotal ? '/' + r.roundTotal : ''}</td>
+      <td class="c">${ppmTypeChip(r.type)}</td><td class="c nw">${esc(rmap.get(r.pid))}</td>
       <td class="nw">${esc(r.start) || '-'}</td><td class="nw">${esc(r.end) || '-'}</td><td class="c">${r.days || '-'}</td>
       <td style="min-width:120px">${progBar(Math.round((r.progress || 0) * 100))}</td><td><span class="pv-st ${st.k}">${st.th}</span></td></tr>`;
     if (open && has) {
@@ -385,4 +385,11 @@ function pvRenumber(p) {
   mine.forEach(r => { const k = r.type === 'QPM' ? 'QPM' : r.type + '|' + pvNorm(r.activity); (grp[k] = grp[k] || []).push(r); });
   Object.values(grp).forEach(list => list.forEach((r, i) => { const rd = String(i + 1); if (r.round !== rd || r.roundTotal !== list.length) { r.round = rd; r.roundTotal = list.length; n++; } }));
   return n;
+}
+
+// ➕ เพิ่มงานจากมุมมองรายโครงการ — เปิดฟอร์มเพิ่มงานโดยเลือกโครงการ (และปี) ที่ดูอยู่ไว้ให้
+function pvAdd() {
+  openAddPpm();
+  if (pvProj) { fillPpmProject(pvProj); $('pp-plant').value = pvProj; $('pp-plant').dispatchEvent(new Event('change')); }
+  const k = ppmRowIds()[0]; if (k != null && pvYear && $('pp-year-' + k)) { fillPpmYearEl($('pp-year-' + k), +pvYear); }
 }

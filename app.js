@@ -1777,6 +1777,18 @@ function ppmFiltered() {
     return true;
   });
 }
+// Round แสดงเป็น รอบ/ทั้งหมด (เช่น 1/15) — ทั้งหมด = roundTotal หรือจำนวนงานของโครงการ+ประเภท (AN แยกตาม Activity)
+function ppmRoundMap() {
+  const grp = {}, out = new Map(), key = r => [r.plant, r.type, r.type === 'AN' ? String(r.activity || '').trim().toLowerCase() : ''].join('|');
+  const dt = r => String(r.planDate || r.start || `${r.year}-${String(r.month).padStart(2, '0')}`);
+  (ppmRecords || []).forEach(r => (grp[key(r)] = grp[key(r)] || []).push(r));
+  Object.values(grp).forEach(list => { list.sort((a, b) => dt(a).localeCompare(dt(b))); list.forEach((r, i) => {
+    const rd = String(r.round ?? '').trim();
+    out.set(r.pid, rd.includes('/') ? rd : `${rd || i + 1}/${r.roundTotal || list.length}`);
+  }); });
+  return out;
+}
+const ppmMonthTxt = r => r.month ? `${r.month}/${r.year || ''}`.replace(/\/$/, '') : '-';
 function renderPlanPM() {
   if (typeof pvApplyMode === 'function' && pvApplyMode()) return;
   const rows = ppmFiltered();
@@ -1787,9 +1799,10 @@ function renderPlanPM() {
   $('ppm-pct').textContent    = (rows.length ? Math.round(rows.reduce((s,r)=>s+(r.progress||0),0)/rows.length*100) : 0) + '%';
   $('ppm-budget').textContent = '฿' + Math.round(rows.reduce((s,r)=>s+(r.budget||0),0)).toLocaleString();
   $('ppm-count').textContent  = rows.length + ' รายการ';
+  const rmap = ppmRoundMap();
   $('ppm-tbody').innerHTML = rows.length ? rows.map((r,i) => `
     <tr class="row-click" onclick="rowEdit(event,'ppm',${r.pid})" title="คลิกเพื่อแก้ไข">
-      <td style="text-align:center">${r.month}</td>
+      <td style="text-align:center;white-space:nowrap">${ppmMonthTxt(r)}</td>
       <td style="text-align:center">${i+1}</td>
       <td style="font-weight:600" title="${esc(r.plant)}">${esc(pmProj(r.plant))}</td>
       <td style="white-space:nowrap">${woCell(r.workOrder)}</td>
@@ -1797,7 +1810,7 @@ function renderPlanPM() {
       <td>${esc(r.owner)}</td>
       <td>${esc(r.activity)}</td>
       <td style="text-align:center">${ppmTypeChip(r.type)}</td>
-      <td style="text-align:center">${esc(r.round)||'-'}${r.roundTotal?'/'+r.roundTotal:''}</td>
+      <td style="text-align:center;white-space:nowrap">${esc(rmap.get(r.pid))}</td>
       <td style="white-space:nowrap">${esc(r.start)||'-'}</td>
       <td style="white-space:nowrap">${esc(r.end)||'-'}</td>
       <td style="text-align:center">${r.days||'-'}</td>
