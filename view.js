@@ -9,7 +9,9 @@
   let mode = 'auto';
   try { mode = localStorage.getItem(KEY) || 'auto'; } catch (e) {}
   if (!MODES.some(m => m[0] === mode)) mode = 'auto';
-  const auto = () => { const w = window.innerWidth; return w <= 640 ? 'phone' : w <= 1100 ? 'tablet' : 'desktop'; };
+  // ความกว้างจอจริง: มือถือที่ถูกย่อหน้า (zoom out) จะรายงาน innerWidth กว้างเกินจริง จึงใช้ค่าที่เล็กที่สุดของ innerWidth / clientWidth / screen.width
+  const screenW = () => Math.min(...[window.innerWidth, document.documentElement.clientWidth, window.screen && window.screen.width].filter(n => n > 0));
+  const auto = () => { const w = screenW(); return w <= 640 ? 'phone' : w <= 1100 ? 'tablet' : 'desktop'; };
   let last = '';
   function apply() {
     const eff = mode === 'auto' ? auto() : mode, h = document.documentElement;
