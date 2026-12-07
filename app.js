@@ -1719,6 +1719,7 @@ function ppmFiltered() {
   });
 }
 function renderPlanPM() {
+  if (typeof pvApplyMode === 'function' && pvApplyMode()) return;
   const rows = ppmFiltered();
   $('ppm-total').textContent  = rows.length;
   $('ppm-qpm').textContent    = rows.filter(r=>r.type==='QPM').length;
@@ -1737,7 +1738,7 @@ function renderPlanPM() {
       <td>${esc(r.owner)}</td>
       <td>${esc(r.activity)}</td>
       <td style="text-align:center">${ppmTypeChip(r.type)}</td>
-      <td style="text-align:center">${esc(r.round)||'-'}</td>
+      <td style="text-align:center">${esc(r.round)||'-'}${r.roundTotal?'/'+r.roundTotal:''}</td>
       <td style="white-space:nowrap">${esc(r.start)||'-'}</td>
       <td style="white-space:nowrap">${esc(r.end)||'-'}</td>
       <td style="text-align:center">${r.days||'-'}</td>

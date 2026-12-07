@@ -1,0 +1,294 @@
+'use strict';
+// ═══ Plan PM & AN › มุมมอง "รายโครงการ" + นำเข้าไฟล์ PM Plan (PREVENTIVE MAINTENANCE MASTER SCHEDULE) ═══════════
+// • นำเข้า: 1 ชีต = 1 ปีบริการ • ช่องที่ระบายสี = แผน • แถว Actual = วันที่ทำจริง • ไม่นำเข้ารายการ Daily / Weekly / Monthly
+//   - 3 ครั้ง/ปี (และราย 3 เดือน / 2 ครั้งต่อปี) → งาน QPM 1 งานต่อรอบ (รวมทุกรายการในสัปดาห์นั้นเป็น "งานย่อย")
+//   - รายปี → งาน AN แยกตามหมวด (หมวด Measurement แยกทีละรายการ)
+//   งานที่นำเข้าเก็บในตาราง Plan PM & AN เดิม (ppmRecords) พร้อมช่อง subs, planDate, planWeek, svcYear, roundTotal, pmKey
+//   นำเข้าซ้ำ → อัปเดตงานเดิม (จับคู่ด้วย pmKey) ไม่สร้างซ้ำ • ไฟล์อ่านในเครื่องผู้ใช้เท่านั้น
+// • มุมมองรายโครงการ: การ์ดปีบริการ + สรุป Work order + ตารางที่กดดูงานย่อยได้ • ลงวันที่ทำจริงของงานย่อยได้ในตาราง
+const PV_KEY = 'greenergy_pv';
+const PV_PER = { 'daily': 'skip', 'weekly': 'skip', 'monthly': 'skip', 'quarterly': 'QPM', '3 times a year': 'QPM', 'semi-annually': 'QPM', 'annually': 'AN', 'yearly': 'AN' };
+const PV_PER_TH = { 'quarterly': 'ราย 3 เดือน', '3 times a year': '3 ครั้ง/ปี', 'semi-annually': '2 ครั้ง/ปี', 'annually': 'ปีละครั้ง', 'yearly': 'ปีละครั้ง' };
+const PV_SEC = [[/thermo/i, 'Thermo Scan'], [/low\s*voltage|communication/i, 'Low voltage'], [/inverter/i, 'Regular Maintenance'], [/water/i, 'Water System'], [/clean/i, 'Cleaning']];
+const PV_TO_QPM = /inverter/i;                     // หมวดรายปีที่ให้ไปเป็นงานย่อยของ Inspection & Cleaning
+const PV_MEAS = [[/v-?i\s*test|string voltage/i, 'V-I Test'], [/dc\s*cable/i, 'Insulation Cable DC'], [/ac\s*cable/i, 'Insulation Cable AC'], [/grounding\s*res/i, 'Grounding Resistance']];
+let pvMode = 'all', pvProj = '', pvYear = '', pvMonth = '', pvType = '', pvAct = '', pvStat = '', pvSrch = '', pvOpen = new Set(), pvImp = null;
+try { const s = JSON.parse(localStorage.getItem(PV_KEY) || '{}'); pvMode = s.m === 'proj' ? 'proj' : 'all'; pvProj = s.p || ''; pvYear = s.y || ''; } catch (e) {}
+const pvSel = () => { try { localStorage.setItem(PV_KEY, JSON.stringify({ m: pvMode, p: pvProj, y: pvYear })); } catch (e) {} };
+const pvIso = s => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
+const pvPer = p => String(p || '').trim().toLowerCase();
+const pvAddD = (d, n) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+const pvWk = (y, m, w) => { const dim = new Date(y, m, 0).getDate(), a = 1 + (w - 1) * 7, b = w === 4 ? dim : a + 6, p = n => `${y}-${String(m).padStart(2, '0')}-${String(n).padStart(2, '0')}`; return { a: p(a), b: p(b) }; };
+const pvSubDone = s => { const a = String(s.actual || '').trim(); return !!a && (!pvIso(a) || a <= today()); };
+
+// ── สถานะงาน ───────────────────────────────────────────────────
+function pvRecalc(r) {
+  if (!Array.isArray(r.subs) || !r.subs.length) return;
+  const n = r.subs.length, d = r.subs.filter(pvSubDone).length, iso = r.subs.map(s => s.actual).filter(a => pvIso(a) && a <= today()).sort();
+  r.progress = d / n;
+  if (r.status !== 'เลื่อน' || d === n) r.status = d === n ? 'เสร็จแล้ว' : d ? 'กำลังดำเนินการ' : 'ยังไม่เริ่ม';
+  r.start = iso[0] || ''; r.end = iso[iso.length - 1] || '';
+  r.days = r.start ? Math.round((new Date(r.end) - new Date(r.start)) / 864e5) + 1 : 0;
+}
+function pvState(r) {
+  const st = ppmStatusOf(r), td = today(), pd = r.planDate || r.start || '', pe = r.planEnd || pd;
+  if (st === 'เสร็จแล้ว') return { k: 'done', th: 'เสร็จแล้ว' };
+  if (st === 'เลื่อน') return { k: 'post', th: 'เลื่อน' };
+  if (pe && pe < td) return { k: 'late', th: 'เลยกำหนด' };
+  if (st === 'กำลังดำเนินการ' || (r.progress > 0)) return { k: 'prog', th: 'กำลังดำเนินการ' };
+  return { k: 'wait', th: 'รอดำเนินการ', soon: pd && pd >= td && pd <= pvAddD(td, 30) };
+}
+
+// ── โหมด / ตัวกรอง ──────────────────────────────────────────────
+function pvApplyMode() {                 // เรียกจาก renderPlanPM — คืน true ถ้าแสดงมุมมองรายโครงการแทน
+  if (!$('pv-view')) return false;
+  document.querySelectorAll('.pv-mode').forEach(b => b.classList.toggle('on', b.dataset.m === pvMode));
+  $('ppm-classic').style.display = pvMode === 'proj' ? 'none' : '';
+  $('pv-view').style.display = pvMode === 'proj' ? '' : 'none';
+  if (pvMode === 'proj') { pvRender(); return true; }
+  return false;
+}
+function pvSetMode(m) { pvMode = m; pvSel(); renderPlanPM(); }
+function pvProjects() {
+  const has = new Set((ppmRecords || []).filter(r => r.plant).map(r => r.plant));
+  return [...has].sort((a, b) => {
+    const sa = (ppmRecords || []).some(r => r.plant === a && r.subs), sb = (ppmRecords || []).some(r => r.plant === b && r.subs);
+    return (sb - sa) || pmProj(a).localeCompare(pmProj(b), 'th');
+  });
+}
+function pvClear() { pvYear = ''; pvMonth = ''; pvType = ''; pvAct = ''; pvStat = ''; pvSrch = ''; $('pv-srch').value = ''; pvSel(); pvRender(); }
+function pvFilter(k, v) { if (k === 'y') pvYear = v; else if (k === 'm') pvMonth = v; else if (k === 't') pvType = v; else if (k === 'a') pvAct = v; else if (k === 's') pvStat = v; else if (k === 'q') pvSrch = v; else if (k === 'p') { pvProj = v; pvYear = ''; pvOpen.clear(); } pvSel(); pvRender(); }
+const pvSort = (a, b) => String(a.planDate || a.start || `${a.year}-${String(a.month).padStart(2, '0')}`).localeCompare(String(b.planDate || b.start || `${b.year}-${String(b.month).padStart(2, '0')}`)) || String(a.workOrder || '').localeCompare(String(b.workOrder || ''));
+
+// ── แสดงผล ─────────────────────────────────────────────────────
+function pvRender() {
+  const projs = pvProjects();
+  if (!projs.includes(pvProj)) pvProj = projs[0] || '';
+  const all = (ppmRecords || []).filter(r => r.plant === pvProj).sort(pvSort), pj = (pjRecords || []).find(p => p.name === pvProj) || {};
+  const opt = (v, cur, label) => `<option value="${esc(v)}"${String(v) === String(cur) ? ' selected' : ''}>${esc(label == null ? v : label)}</option>`;
+  $('pv-proj').innerHTML = projs.length ? projs.map(p => opt(p, pvProj, pmProj(p))).join('') : '<option value="">— ยังไม่มีงาน —</option>';
+  const cap = pj.capacity || (all.find(r => r.capacity) || {}).capacity, owner = pj.owner || (all.find(r => r.owner) || {}).owner || '';
+  $('pv-sub').textContent = [pvProj && pvProj !== pmProj(pvProj) ? pvProj : '', cap ? `${(+cap * 1000).toLocaleString('en-US', { maximumFractionDigits: 1 })} kWp` : '', owner].filter(Boolean).join(' · ');
+  // ปีบริการ
+  const years = uniq(all.map(r => r.year)).filter(Boolean).sort((a, b) => a - b);
+  if (pvYear && !years.includes(+pvYear)) pvYear = '';
+  const svc = y => { const r = all.find(x => x.year === y && x.svcYear); return r ? r.svcYear : years.indexOf(y) + 1; };
+  $('pv-fyear').innerHTML = opt('', pvYear, 'ทุกปี') + years.map(y => opt(y, pvYear, `ปีที่ ${svc(y)} (${y})`)).join('');
+  $('pv-years').innerHTML = years.map(y => {
+    const rs = all.filter(r => r.year === y), d = rs.filter(r => ppmStatusOf(r) === 'เสร็จแล้ว').length, pct = rs.length ? Math.round(d / rs.length * 100) : 0;
+    return `<button type="button" class="pv-yc${+pvYear === y ? ' on' : ''}" onclick="pvFilter('y','${+pvYear === y ? '' : y}')"><b>ปีที่ ${svc(y)} · ${y}</b><span class="pv-bar"><i style="width:${pct}%"></i></span><small>${d}/${rs.length} เสร็จ</small></button>`;
+  }).join('') || '<div class="pv-none">ยังไม่มีงานของโครงการนี้</div>';
+  // ตัวกรอง
+  const inYear = all.filter(r => !pvYear || r.year === +pvYear);
+  $('pv-fmonth').innerHTML = opt('', pvMonth, 'ทุกเดือน') + Array.from({ length: 12 }, (_, i) => opt(i + 1, pvMonth, `${i + 1}. ${PPM_MN[i + 1]}`)).join('');
+  $('pv-ftype').innerHTML = opt('', pvType, 'ทุกประเภท') + uniq(all.map(r => r.type)).filter(Boolean).sort().map(t => opt(t, pvType)).join('');
+  $('pv-fact').innerHTML = opt('', pvAct, 'ทุก Activity') + uniq(all.map(r => r.activity)).filter(Boolean).sort().map(t => opt(t, pvAct)).join('');
+  $('pv-fstat').innerHTML = [['', 'ทุกสถานะ'], ['wait', 'รอดำเนินการ'], ['prog', 'กำลังดำเนินการ'], ['late', 'เลยกำหนด'], ['soon', 'ภายใน 30 วัน'], ['done', 'เสร็จแล้ว'], ['post', 'เลื่อน']].map(([v, l]) => opt(v, pvStat, l)).join('');
+  const q = pvSrch.trim().toLowerCase();
+  const rows = inYear.filter(r => (!pvMonth || r.month === +pvMonth) && (!pvType || r.type === pvType) && (!pvAct || r.activity === pvAct)
+    && (!pvStat || (pvStat === 'soon' ? pvState(r).soon : pvState(r).k === pvStat))
+    && (!q || [r.workOrder, r.activity, r.remark, r.operator, ...(r.subs || []).map(s => s.desc + ' ' + s.act)].join(' ').toLowerCase().includes(q)));
+  $('pv-count').textContent = rows.length + ' รายการ';
+  // สรุป
+  const done = rows.filter(r => ppmStatusOf(r) === 'เสร็จแล้ว').length;
+  $('pv-k-done').textContent = `${done}/${rows.length}`;
+  $('pv-k-pct').textContent = (rows.length ? Math.round(rows.reduce((s, r) => s + (r.progress || 0), 0) / rows.length * 100) : 0) + '%';
+  $('pv-k-late').textContent = rows.filter(r => pvState(r).k === 'late').length;
+  $('pv-k-soon').textContent = rows.filter(r => pvState(r).soon).length;
+  // ตาราง
+  const no = new Map(all.map((r, i) => [r.pid, i + 1])), ed = cpCanEdit();
+  $('pv-tbody').innerHTML = rows.length ? rows.map(r => {
+    const st = pvState(r), open = pvOpen.has(r.pid), has = Array.isArray(r.subs) && r.subs.length;
+    let h = `<tr class="pv-row${open ? ' open' : ''}${st.k === 'done' ? ' done' : ''}" onclick="pvRowClick(event,${r.pid})" title="${has ? 'คลิกเพื่อดู/ซ่อนงานย่อย' : 'คลิกเพื่อแก้ไข'}">
+      <td class="c">${has ? `<span class="pv-car">${open ? '▾' : '▸'}</span>` : ''}${r.month || '-'}</td><td class="c">${no.get(r.pid)}</td>
+      <td style="font-weight:600" title="${esc(r.plant)}">${esc(pmProj(r.plant))}</td><td class="nw">${woCell(r.workOrder)}</td>
+      <td class="r">${r.capacity ? (+r.capacity).toFixed(4) : '-'}</td><td>${esc(r.owner) || '-'}</td><td>${esc(r.activity) || '-'}</td>
+      <td class="c">${ppmTypeChip(r.type)}</td><td class="c">${esc(r.round || '-')}${r.roundTotal ? '/' + r.roundTotal : ''}</td>
+      <td class="nw">${esc(r.start) || '-'}</td><td class="nw">${esc(r.end) || '-'}</td><td class="c">${r.days || '-'}</td>
+      <td style="min-width:120px">${progBar(Math.round((r.progress || 0) * 100))}</td><td><span class="pv-st ${st.k}">${st.th}</span></td></tr>`;
+    if (open && has) {
+      const nd = r.subs.filter(pvSubDone).length;
+      h += `<tr class="pv-det"><td colspan="14"><div class="pv-det-in"><div class="pv-subs"><h4>งานย่อย (${nd}/${r.subs.length} ทำแล้ว)</h4>`
+        + r.subs.map((s, i) => {
+          const a = String(s.actual || ''), ok = pvSubDone(s), fut = pvIso(a) && a > today();
+          const val = ok ? `<span class="pv-ok">✓ ${esc(a)}</span>` : fut ? `<span class="pv-fut" title="วันที่ในไฟล์ยังมาไม่ถึง">${esc(a)}</span>` : '<span class="pv-no">ยังไม่บันทึก</span>';
+          return `<div class="pv-sub"><span class="pv-sd">${esc(s.desc)}</span><span class="pv-sa">${esc(s.act)}</span>`
+            + (ed ? `<label class="pv-sv" title="คลิกเพื่อลงวันที่ทำจริง">${val}<input type="date" class="pv-in" value="${pvIso(a) ? a : ''}" onchange="pvSubSet(${r.pid},${i},this.value)"></label>${a ? `<button type="button" class="pv-x" title="ล้างวันที่" onclick="pvSubSet(${r.pid},${i},'')">✕</button>` : ''}` : `<span class="pv-sv">${val}</span>`)
+            + '</div>';
+        }).join('')
+        + `</div><div class="pv-info"><h4>รายละเอียด</h4><dl>
+          <dt>ปีบริการ</dt><dd>${r.svcYear ? `ปีที่ ${r.svcYear} (${r.year})` : r.year || '-'}</dd>
+          <dt>วันที่แผน</dt><dd>${esc(r.planDate || '-')}${r.planEnd && r.planEnd !== r.planDate ? ' ถึง ' + esc(r.planEnd) : ''}</dd>
+          <dt>Actual ใน Excel</dt><dd>${esc(r.xlActual || '-')}</dd>
+          <dt>ความถี่</dt><dd>${esc(PV_PER_TH[pvPer(r.freq)] || r.freq || '-')}</dd>
+          ${r.operator ? `<dt>Operator</dt><dd>${esc(r.operator)}</dd>` : ''}${r.team ? `<dt>Subcontractor</dt><dd>${esc(r.team)}</dd>` : ''}
+          </dl>${ed ? `<div class="pv-acts"><button type="button" class="btn-edit" onclick="openEditPpm(${r.pid})">✏️ แก้ไขงาน</button><button type="button" class="btn-del" onclick="delPpm(${r.pid})">🗑️</button></div>` : ''}</div></div></td></tr>`;
+    }
+    return h;
+  }).join('') : `<tr><td colspan="14" class="empty">${all.length ? 'ไม่พบรายการตามตัวกรอง' : 'ยังไม่มีงาน — กด 📥 นำเข้า PM Plan เพื่ออ่านจากไฟล์ Excel'}</td></tr>`;
+}
+function pvRowClick(e, pid) {
+  if (e.target.closest('button, input, label, a')) return;
+  const r = (ppmRecords || []).find(x => x.pid === pid); if (!r) return;
+  if (Array.isArray(r.subs) && r.subs.length) { pvOpen.has(pid) ? pvOpen.delete(pid) : pvOpen.add(pid); pvRender(); }
+  else if (cpCanEdit()) openEditPpm(pid);
+}
+function pvSubSet(pid, i, v) {
+  const r = (ppmRecords || []).find(x => x.pid === pid); if (!r || !r.subs || !r.subs[i]) return;
+  r.subs[i].actual = v || ''; pvRecalc(r); ppmSaveStore(); renderCur();
+}
+
+// ── นำเข้าจาก Excel ─────────────────────────────────────────────
+function pvVal(v) {
+  if (v == null) return '';
+  if (v instanceof Date) return isNaN(v) ? '' : v.toISOString().slice(0, 10);
+  if (typeof v === 'object') { if ('result' in v) return pvVal(v.result); if (v.richText) return v.richText.map(t => t.text).join(''); if (v.text) return String(v.text); return ''; }
+  if (typeof v === 'number' && v > 20000 && v < 80000) return new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 864e5).toISOString().slice(0, 10);
+  return String(v).trim();
+}
+const PV_NOFILL = ['FFE2E0D8', 'FFBCBEC0', 'FFFFFFFF', 'FF000000'];
+function pvFill(c) {
+  const f = c && c.fill; if (!f || f.type !== 'pattern' || f.pattern !== 'solid' || !f.fgColor || !f.fgColor.argb) return false;
+  return !PV_NOFILL.includes(String(f.fgColor.argb).toUpperCase());
+}
+function pvParseSheet(ws) {
+  let hr = 0;
+  for (let r = 1; r <= 12 && !hr; r++) if (/^description$/i.test(pvVal(ws.getRow(r).getCell(2).value))) hr = r;
+  if (!hr) return null;
+  const mr = ws.getRow(hr + 1); let c0 = 0, y = 0;            // แถวเดือน: เซลล์วันที่แรก
+  for (let c = 5; c <= 60 && !c0; c++) { const v = pvVal(mr.getCell(c).value); if (pvIso(v)) { c0 = c; y = +v.slice(0, 4); } }
+  if (!c0) return null;
+  let title = '';
+  for (let r = 1; r < hr && !title; r++) ws.getRow(r).eachCell(cell => { const v = pvVal(cell.value); if (!title && /master\s*schedule/i.test(v)) title = v; });
+  const items = []; let sec = '';
+  for (let r = hr + 3; r <= ws.rowCount; r++) {
+    const row = ws.getRow(r), a = pvVal(row.getCell(1).value), b = pvVal(row.getCell(2).value);
+    if (/^actual$/i.test(pvVal(row.getCell(4).value))) continue;     // แถว Actual (เซลล์ผสานคืนค่าของแถวบน)
+    if (a && a !== '-' && b) { sec = b; continue; }
+    if (a !== '-' || !b) continue;
+    const it = { sec, desc: b, act: pvVal(row.getCell(3).value), per: pvVal(row.getCell(4).value), plan: [], actual: [] };
+    const ar = /^actual$/i.test(pvVal(ws.getRow(r + 1).getCell(4).value)) ? ws.getRow(r + 1) : null;
+    for (let i = 0; i < 48; i++) {
+      if (pvFill(row.getCell(c0 + i))) it.plan.push(i);
+      if (ar) { const ac = ar.getCell(c0 + i); if (ac.isMerged && ac.master && ac.master.address !== ac.address) continue;
+        const v = pvVal(ac.value); if (v && !/^p$/i.test(v)) it.actual.push({ i, v }); }
+    }
+    items.push(it);
+  }
+  return items.length ? { sheet: ws.name.trim(), year: y, title, items } : null;
+}
+// จับคู่วันที่ทำจริงกับรอบแผนของรายการเดียวกัน (ทำคนละสัปดาห์กับแผนได้: ก่อนแผน ≤ 4 สัปดาห์ / หลังแผน ≤ 16 สัปดาห์)
+function pvMatch(it) {
+  const M = {};
+  it.actual.forEach(({ i, v }) => {
+    if (it.plan.includes(i)) { if (!(i in M)) M[i] = v; return; }
+    const p = it.plan.find(x => !(x in M) && x <= i + 4 && x >= i - 16);
+    if (p != null) M[p] = v;
+  });
+  return M;
+}
+function pvLabel(it, type) {
+  if (type === 'QPM') return 'Inspection & Cleaning';
+  if (/measure/i.test(it.sec)) { const m = PV_MEAS.find(([re]) => re.test(it.desc)); return m ? m[1] : it.desc; }
+  const s = PV_SEC.find(([re]) => re.test(it.sec)); return s ? s[1] : (it.sec || it.desc);
+}
+// แปลง 1 ชีตเป็นงาน (ยังไม่บันทึก)
+function pvBuild(sh, svcYear, project) {
+  const G = {}, toQ = [];
+  sh.items.forEach(it => {
+    const type = PV_PER[pvPer(it.per)]; if (!type || type === 'skip') return;
+    const M = pvMatch(it), label = pvLabel(it, type);
+    it.plan.forEach(i => {
+      const sub = { desc: it.desc, act: it.act, actual: M[i] || '' };
+      if (type === 'AN' && PV_TO_QPM.test(it.sec)) { toQ.push({ i, sub }); return; }    // Inverter Regular Maintenance → อยู่ใต้ Inspection & Cleaning
+      const m = Math.floor(i / 4) + 1, w = i % 4 + 1, key = `${project}|${sh.year}|${type}|${label}|${m}_${w}`;
+      const g = G[key] = G[key] || { key, type, label, m, w, i, freq: it.per, subs: [], acts: [] };
+      g.subs.push(sub); if (sub.actual) g.acts.push(sub.actual);
+    });
+  });
+  // ใส่เป็นงานย่อยของรอบ QPM ในสัปดาห์เดียวกัน ไม่มี → รอบ QPM ที่ใกล้ที่สุดของปีนั้น • ปีที่ไม่มี QPM เลย → แยกเป็นงาน AN
+  toQ.forEach(({ i, sub }) => {
+    const qs = Object.values(G).filter(g => g.type === 'QPM').sort((a, b) => Math.abs(a.i - i) - Math.abs(b.i - i) || a.i - b.i);
+    let g = qs[0];
+    if (!g) { const m = Math.floor(i / 4) + 1, w = i % 4 + 1, key = `${project}|${sh.year}|AN|Regular Maintenance|${m}_${w}`; g = G[key] = G[key] || { key, type: 'AN', label: 'Regular Maintenance', m, w, i, freq: 'Annually', subs: [], acts: [] }; }
+    g.subs.push(sub); if (sub.actual) g.acts.push(sub.actual);
+  });
+  return Object.values(G).map(g => ({ ...g, year: sh.year, svcYear, wk: pvWk(sh.year, g.m, g.w) }));
+}
+function pvImport() {
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  inp.onchange = () => { if (inp.files[0]) pvRead(inp.files[0]); };
+  inp.click();
+}
+function pvGuess(title) {
+  const t = String(title || '').toLowerCase(), list = pjRecords || [];
+  const hit = list.find(p => [p.name, p.codeOm, p.refErp].some(x => { x = String(x || '').trim().toLowerCase(); return x.length >= 3 && t.includes(x); }));
+  return hit ? hit.name : (pvMode === 'proj' ? pvProj : '');
+}
+async function pvRead(file) {
+  let X; try { X = await loadExcelJS(); } catch (e) { alert(e.message); return; }
+  toast('กำลังอ่านไฟล์ PM Plan…');
+  const wb = new X.Workbook();
+  try { await wb.xlsx.load(await file.arrayBuffer()); } catch (e) { alert('เปิดไฟล์ Excel ไม่ได้: ' + e.message); return; }
+  const sheets = wb.worksheets.filter(ws => ws.state !== 'hidden' && ws.state !== 'veryHidden').map(pvParseSheet).filter(Boolean).sort((a, b) => a.year - b.year);
+  if (!sheets.length) { alert('ไม่พบตาราง PM Master Schedule ในไฟล์นี้\n(ต้องมีหัวตาราง No. / Description / Activity / Period และแถวเดือนที่เป็นวันที่)'); return; }
+  const kwp = /([\d,]+(?:\.\d+)?)\s*kwp/i.exec(sheets[0].title || '');
+  pvImp = { file: file.name, sheets, cap: kwp ? +kwp[1].replace(/,/g, '') / 1000 : '' };
+  const names = uniq([...(pjRecords || []).map(p => p.name), ...pvProjects()]).filter(Boolean).sort((a, b) => pmProj(a).localeCompare(pmProj(b), 'th'));
+  const g = pvGuess(sheets[0].title);
+  $('pv-imp-file').textContent = file.name;
+  $('pv-imp-title').textContent = (sheets[0].title || '').replace(/\s+/g, ' ');
+  $('pv-imp-proj').innerHTML = (g ? '' : '<option value="">— เลือกโครงการ —</option>') + names.map(n => `<option value="${esc(n)}"${n === g ? ' selected' : ''}>${esc(pmProj(n))}${pmProj(n) !== n ? ' — ' + esc(n) : ''}</option>`).join('');
+  pvImpRows();
+  $('pv-imp-modal').classList.add('open');
+}
+function pvImpRows() {
+  if (!pvImp) return;
+  const p = $('pv-imp-proj').value;
+  $('pv-imp-rows').innerHTML = pvImp.sheets.map((sh, i) => {
+    const gs = pvBuild(sh, i + 1, p || '?'), q = gs.filter(g => g.type === 'QPM').length, an = gs.length - q;
+    const dn = gs.filter(g => g.subs.every(pvSubDone)).length, ex = p ? gs.filter(g => (ppmRecords || []).some(r => r.pmKey === g.key)).length : 0;
+    const skip = uniq(sh.items.filter(it => PV_PER[pvPer(it.per)] === 'skip' || !PV_PER[pvPer(it.per)]).map(it => it.per || '-'));
+    return `<label class="pv-imp-row"><input type="checkbox" class="pv-imp-ck" data-i="${i}" checked> <b>ปีที่ ${i + 1} · ${sh.year}</b> <small>(${esc(sh.sheet)})</small> — ${gs.length} Work order (QPM ${q} • AN ${an}) • เสร็จ ${dn}`
+      + (ex ? ` <span class="pv-warn">มีอยู่แล้ว ${ex} งาน → อัปเดต</span>` : '') + (skip.length ? ` <span class="pv-note">• ไม่นำเข้า: ${esc(skip.join(', '))}</span>` : '') + '</label>';
+  }).join('');
+}
+function pvApplyImport() {
+  if (!pvImp) return;
+  const p = $('pv-imp-proj').value; if (!p) { alert('กรุณาเลือกโครงการของไฟล์นี้'); return; }
+  const pick = [...document.querySelectorAll('.pv-imp-ck')].filter(c => c.checked).map(c => +c.dataset.i);
+  if (!pick.length) { alert('กรุณาเลือกอย่างน้อย 1 ปี'); return; }
+  const pj = (pjRecords || []).find(x => x.name === p) || {};
+  let no = Math.max(0, ...ppmRecords.map(r => +r.no || 0)) + 1, nNew = 0, nUpd = 0; const out = []; const keep = new Set();
+  pick.forEach(i => pvBuild(pvImp.sheets[i], i + 1, p).forEach(g => {
+    const acts = uniq(g.acts).join(', ');
+    keep.add(g.key);
+    let r = ppmRecords.find(x => x.pmKey === g.key);
+    if (r) {                                          // อัปเดต: ไฟล์ว่างไม่ทับวันที่ที่ลงไว้ในเว็บ
+      g.subs.forEach(s => { const o = (r.subs || []).find(x => x.desc === s.desc && x.act === s.act); if (o && !s.actual) s.actual = o.actual || ''; });
+      Object.assign(r, { subs: g.subs, planDate: g.wk.a, planEnd: g.wk.b, planWeek: 'W' + g.w, month: g.m, year: g.year, svcYear: g.svcYear, freq: g.freq, xlActual: acts });
+      nUpd++;
+    } else {
+      r = { pid: ppmNextId++, year: g.year, month: g.m, no: no++, plant: p, projectAs: 'code',
+        capacity: pj.capacity || pvImp.cap || '', unit: pj.unit || 'MW.', owner: pj.owner || '',
+        activity: g.label, type: g.type, round: '', budget: 0, actual: 0, progress: 0, start: '', end: '', days: 0,
+        team: '', operators: [], operator: '', remark: '', ptype: pj.type || '', region: pj.region || '', province: pj.province || '', status: 'ยังไม่เริ่ม',
+        src: 'pmplan', pmKey: g.key, subs: g.subs, planDate: g.wk.a, planEnd: g.wk.b, planWeek: 'W' + g.w, svcYear: g.svcYear, freq: g.freq, xlActual: acts };
+      r.workOrder = woFor('', r.planDate, r.type, r.plant, out); out.push(r); ppmRecords.push(r); nNew++;
+    }
+    pvRecalc(r);
+  }));
+  const yrs = new Set(pick.map(i => pvImp.sheets[i].year)), nb = ppmRecords.length;
+  ppmRecords = ppmRecords.filter(r => !(r.plant === p && r.pmKey && yrs.has(r.year) && !keep.has(r.pmKey)));
+  const nDel = nb - ppmRecords.length;
+  // รอบ: นับต่อเนื่องทุกปีของโครงการ — QPM นับรวม, AN นับแยกตาม Activity (เช่น 13/15, 5/5)
+  const mine = ppmRecords.filter(r => r.plant === p && r.pmKey).sort(pvSort), grp = {};
+  mine.forEach(r => { const k = r.type === 'QPM' ? 'QPM' : r.type + '|' + r.activity; (grp[k] = grp[k] || []).push(r); });
+  Object.values(grp).forEach(list => list.forEach((r, i) => { r.round = String(i + 1); r.roundTotal = list.length; }));
+  ['QPM', 'AN'].forEach(t => { if (Array.isArray(options.ppmType) && !options.ppmType.includes(t)) options.ppmType.push(t); });
+  uniq(mine.map(r => r.activity)).forEach(a => { if (Array.isArray(options.ppmActivity) && !options.ppmActivity.includes(a)) options.ppmActivity.push(a); });
+  saveOpts(); ppmSaveStore();
+  $('pv-imp-modal').classList.remove('open'); pvImp = null;
+  pvMode = 'proj'; pvProj = p; pvYear = ''; pvSel(); planpmInit(); renderCur();
+  toast(`นำเข้า PM Plan แล้ว: สร้างใหม่ ${nNew} งาน • อัปเดต ${nUpd} งาน${nDel ? ` • ลบงานเดิมที่ไม่มีในไฟล์ ${nDel} งาน` : ''}`);
+}
