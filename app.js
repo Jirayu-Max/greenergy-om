@@ -1588,7 +1588,7 @@ function ppmLoad() {
   ppmRecords.forEach(r => { if (r.year == null) r.year = r.start ? (parseInt(String(r.start).slice(0,4))||2026) : 2026; });
   ppmNextId = Math.max(0, ...ppmRecords.map(p=>p.pid||0)) + 1;
 }
-function ppmSaveStore() { localStorage.setItem(PPMKEY, JSON.stringify(ppmRecords)); }
+function ppmSaveStore() { ppmRoundSync(); localStorage.setItem(PPMKEY, JSON.stringify(ppmRecords)); }
 function ppmTypeChip(t) {
   const m = {QPM:'b-done', AN:'b-blue', PPM:'b-medium'};
   return t ? `<span class="badge ${m[t]||'b-pending'}">${esc(t)}</span>` : '<span style="color:#ccc">–</span>';
@@ -1704,7 +1704,7 @@ function ppmRowHtml(k) {
       ${g('PM&AN', ppmOptRow(`pp-type-${k}`,'ppmType','PM&AN'))}
       ${g('Activity', ppmOptRow(`pp-activity-${k}`,'ppmActivity','Activity',` onchange="ppmAutofillBOQ(${k})"`))}
       ${g('Work Order (WO) <span class="lbl-hint">ว่าง = อัตโนมัติ</span>', `<input type="text" id="pp-wo-${k}" placeholder="WO-YYMM-001">`)}
-      ${g('Round', `<input type="text" id="pp-round-${k}" placeholder="3/15">`)}
+      ${g('Round <span class="lbl-hint">(อัตโนมัติ)</span>', `<input type="text" id="pp-round-${k}" placeholder="อัตโนมัติ" readonly style="background:#f1efe9" title="ระบบให้เลขรอบเองตามวันที่ของงาน">`)}
       ${g('ปี (Year)', `<select id="pp-year-${k}"></select>`)}
       ${g('เดือน', `<select id="pp-month-${k}">${months}</select>`)}
       ${g('Start', `<input type="date" id="pp-start-${k}" onchange="ppmCalcEnd(${k})">`)}
@@ -1740,7 +1740,7 @@ function ppmAddRow(rec) {
   fillPpmStatus($('pp-status-' + k), rec ? ppmStatusOf(rec) : 'ยังไม่เริ่ม');
   if (rec) {
     $('pp-wo-' + k).value = rec.workOrder || '';
-    $('pp-round-' + k).value = rec.round ?? ''; $('pp-start-' + k).value = rec.start || ''; $('pp-days-' + k).value = rec.days ?? '';
+    $('pp-round-' + k).value = rec.round ? rec.round + (rec.roundTotal ? '/' + rec.roundTotal : '') : ''; $('pp-start-' + k).value = rec.start || ''; $('pp-days-' + k).value = rec.days ?? '';
     $('pp-end-' + k).value = rec.end || ''; $('pp-budget-' + k).value = rec.budget ?? ''; $('pp-actual-' + k).value = rec.actual ?? '';
     $('pp-progress-' + k).value = Math.round((rec.progress||0)*100); $('pp-remark-' + k).value = rec.remark || '';
   } else { $('pp-progress-' + k).value = 0; }
@@ -1777,16 +1777,22 @@ function ppmFiltered() {
     return true;
   });
 }
-// Round แสดงเป็น รอบ/ทั้งหมด (เช่น 1/15) — ทั้งหมด = roundTotal หรือจำนวนงานของโครงการ+ประเภท (AN แยกตาม Activity)
-function ppmRoundMap() {
-  const grp = {}, out = new Map(), key = r => [r.plant, r.type, r.type === 'AN' ? String(r.activity || '').trim().toLowerCase() : ''].join('|');
-  const dt = r => String(r.planDate || r.start || `${r.year}-${String(r.month).padStart(2, '0')}`);
+// Round อัตโนมัติ (v1.21): เรียงงานตามวันที่ในแต่ละกลุ่ม แล้วให้เลขรอบ 1, 2, 3 … / จำนวนงานในกลุ่ม
+// กลุ่ม = โครงการ + ประเภท — QPM นับรวมทุก Activity, AN/PPM แยกตาม Activity • คืนจำนวนงานที่เลขรอบเปลี่ยน
+function ppmRoundSync() {
+  const grp = {}, key = r => [r.plant || '', r.type || '', r.type === 'QPM' ? '' : String(r.activity || '').replace(/\s+/g, ' ').trim().toLowerCase()].join('|');
+  const dt = r => String(r.planDate || r.start || `${r.year}-${String(r.month).padStart(2, '0')}-15`);
   (ppmRecords || []).forEach(r => (grp[key(r)] = grp[key(r)] || []).push(r));
-  Object.values(grp).forEach(list => { list.sort((a, b) => dt(a).localeCompare(dt(b))); list.forEach((r, i) => {
-    const rd = String(r.round ?? '').trim();
-    out.set(r.pid, rd.includes('/') ? rd : `${rd || i + 1}/${r.roundTotal || list.length}`);
-  }); });
-  return out;
+  let n = 0;
+  Object.values(grp).forEach(list => {
+    list.sort((a, b) => dt(a).localeCompare(dt(b)) || String(a.workOrder || '').localeCompare(String(b.workOrder || '')) || a.pid - b.pid);
+    list.forEach((r, i) => { const rd = String(i + 1); if (r.round !== rd || r.roundTotal !== list.length) { r.round = rd; r.roundTotal = list.length; n++; } });
+  });
+  return n;
+}
+function ppmRoundMap() {
+  ppmRoundSync();
+  return new Map((ppmRecords || []).map(r => [r.pid, `${r.round}/${r.roundTotal}`]));
 }
 const ppmMonthTxt = r => r.month ? `${r.month}/${r.year || ''}`.replace(/\/$/, '') : '-';
 function renderPlanPM() {

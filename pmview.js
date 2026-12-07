@@ -343,7 +343,7 @@ function pvApplyImport() {
   ppmRecords.forEach(r => { if (r.plant === p && r.pmKey && r.pmMerged && yrs.has(+r.year) && !keep.has(r.pmKey)) ['pmKey', 'pmMerged', 'subs', 'planDate', 'planEnd', 'planWeek', 'svcYear', 'freq', 'xlActual', 'roundTotal', 'webDates', 'src'].forEach(k => delete r[k]); });
   ppmRecords = ppmRecords.filter(r => !drop.has(r.pid) && !(r.plant === p && r.pmKey && !r.pmMerged && yrs.has(+r.year) && !keep.has(r.pmKey)));
   const nDel = nb - ppmRecords.length;
-  pvRenumber(p);
+  ppmRoundSync();
   ['QPM', 'AN'].forEach(t => { if (Array.isArray(options.ppmType) && !options.ppmType.includes(t)) options.ppmType.push(t); });
   uniq(ppmRecords.filter(r => r.plant === p && r.pmKey).map(r => r.activity)).forEach(a => { if (Array.isArray(options.ppmActivity) && !options.ppmActivity.includes(a)) options.ppmActivity.push(a); });
   saveOpts(); ppmSaveStore();
@@ -352,8 +352,8 @@ function pvApplyImport() {
   toast(`นำเข้า PM Plan แล้ว: ใหม่ ${nNew} • รวมกับงานในเว็บ ${nMg} • อัปเดต ${nUpd}${nDel ? ` • ลบงานซ้ำ/ไม่มีในไฟล์ ${nDel}` : ''}`);
 }
 
-// รวมงานซ้ำ (v1.20): งานที่นำเข้าจาก PM Plan ที่ซ้ำกับงานอื่นของโครงการเดียวกัน (ประเภทเดียวกัน • AN: Activity เดียวกัน • วันที่ใกล้กัน)
-// เก็บงานของเว็บไว้ (WO / วันที่ / สถานะตามเว็บ) แล้วลบงานที่นำเข้าซ้ำ • จากนั้นเรียง Round ใหม่ทุกโครงการ
+// รวมงานซ้ำ (v1.21): เฉพาะงานที่นำเข้าจาก PM Plan ที่ซ้ำกันเอง (โครงการ + ประเภทเดียวกัน • AN: Activity เดียวกัน • วันที่ใกล้กัน)
+// งานที่เพิ่มเองในเว็บไม่ถูกรวมอัตโนมัติ (จะรวมกับแผนเฉพาะตอนกดนำเข้า PM Plan) • จากนั้นเรียง Round ใหม่ทุกโครงการ
 function pvDedupe() {
   const isImp = r => !!r.pmKey && !r.pmMerged, dOf = r => isImp(r) ? (r.planDate || pvWebDate(r)) : pvWebDate(r);
   const score = r => (isImp(r) ? 0 : 1000) + (ppmStatusOf(r) === 'เสร็จแล้ว' ? 100 : 0) + (r.subs || []).filter(s => s.actual).length;
@@ -362,7 +362,7 @@ function pvDedupe() {
   (ppmRecords || []).filter(isImp).forEach(x => {
     if (gone.has(x.pid)) return; const dx = dOf(x); if (!dx) return;
     const win = x.type === 'AN' ? 120 : 60;
-    const best = ppmRecords.filter(r => r !== x && !gone.has(r.pid) && r.plant === x.plant && pvNorm(r.type) === pvNorm(x.type)
+    const best = ppmRecords.filter(r => r !== x && isImp(r) && !gone.has(r.pid) && r.plant === x.plant && pvNorm(r.type) === pvNorm(x.type)
         && (x.type !== 'AN' || pvCanonEq(pvCanon(r.activity), pvCanon(x.activity))) && dOf(r) && pvDayDiff(dOf(r), dx) <= win)
       .sort((a, b) => score(b) - score(a) || pvDayDiff(dOf(a), dx) - pvDayDiff(dOf(b), dx))[0];
     if (!best) return;
@@ -375,16 +375,8 @@ function pvDedupe() {
     gone.add(drop.pid); pvRecalc(keep);
   });
   if (gone.size) ppmRecords = ppmRecords.filter(r => !gone.has(r.pid));
-  let rn = 0;
-  uniq(ppmRecords.filter(r => r.pmKey).map(r => r.plant)).forEach(p => { rn += pvRenumber(p); });
+  const rn = ppmRoundSync();
   return { del: gone.size, rn };
-}
-// Round: นับต่อเนื่องทุกปีของโครงการ — QPM นับรวม, AN นับแยกตาม Activity (เช่น 13/15, 5/5) • คืนจำนวนงานที่เปลี่ยน
-function pvRenumber(p) {
-  const mine = ppmRecords.filter(r => r.plant === p && r.pmKey).sort(pvSort), grp = {}; let n = 0;
-  mine.forEach(r => { const k = r.type === 'QPM' ? 'QPM' : r.type + '|' + pvNorm(r.activity); (grp[k] = grp[k] || []).push(r); });
-  Object.values(grp).forEach(list => list.forEach((r, i) => { const rd = String(i + 1); if (r.round !== rd || r.roundTotal !== list.length) { r.round = rd; r.roundTotal = list.length; n++; } }));
-  return n;
 }
 
 // ➕ เพิ่มงานจากมุมมองรายโครงการ — เปิดฟอร์มเพิ่มงานโดยเลือกโครงการ (และปี) ที่ดูอยู่ไว้ให้
