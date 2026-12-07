@@ -626,18 +626,32 @@ function pjCanon(name) {
   return hit ? hit.name : name;
 }
 // ปรับข้อมูลเดิม: ชื่อโครงการเป็นชื่อเดียวกับ Project list OM และตัดชื่อซ้ำท้ายเลข Work Order — เฉพาะผู้มีสิทธิ์แก้ไข
+// ชื่อ Activity มาตรฐาน (v1.20): Cleaning → Inspection & Cleaning • IV Test → V-I Test • Thermo Scan → Thermography
+const ACT_REN = [[/^cleaning$/i, 'Inspection & Cleaning'], [/^(i\s*-?\s*v|v\s*-?\s*i)\s*-?\s*test$/i, 'V-I Test'], [/^thermo\s*-?\s*scan(ning)?$/i, 'Thermography'], [/^insulation\s*cable\s*(ac|dc)$/i, m => 'Insulation Cable ' + m[1].toUpperCase()]];
+function actCanon(a) {
+  const s = String(a ?? '').replace(/\s+/g, ' ').trim(); if (!s) return s;
+  for (const [re, to] of ACT_REN) { const m = s.match(re); if (m) return typeof to === 'function' ? to(m) : to; }
+  return s;
+}
 function dataUnify() {
   if (typeof cpCanEdit === 'function' && !cpCanEdit()) return;
-  let nP = 0, nW = 0;
-  (ppmRecords || []).forEach(r => { const c = pjCanon(r.plant); if (c !== r.plant) { r.plant = c; nP++; } const w = woDedupe(r.workOrder); if (w !== r.workOrder) { r.workOrder = w; nW++; } });
+  let nP = 0, nW = 0, nA = 0;
+  (ppmRecords || []).forEach(r => {
+    const c = pjCanon(r.plant); if (c !== r.plant) { r.plant = c; nP++; }
+    const w = woDedupe(r.workOrder); if (w !== r.workOrder) { r.workOrder = w; nW++; }
+    const a = actCanon(r.activity); if (a !== r.activity) { r.activity = a; nA++; }
+    if (r.pmKey) { const k = String(r.pmKey).split('|'); if (k.length >= 5) { k[0] = r.plant; k[3] = actCanon(k[3]); const nk = k.join('|'); if (nk !== r.pmKey) { r.pmKey = nk; nA++; } } }
+  });
+  const dd = typeof pvDedupe === 'function' ? pvDedupe() : { del: 0, rn: 0 };
   let rP = 0, rW = 0;
   (records || []).forEach(r => { const c = pjCanon(r.project); if (c !== r.project) { r.project = c; rP++; } const w = woDedupe(r.workOrder); if (w !== r.workOrder) { r.workOrder = w; rW++; } });
   let oC = false;
-  ['project', 'ppmProject'].forEach(k => { if (!Array.isArray(options[k])) return; const v = uniq(options[k].map(pjCanon)); if (v.length !== options[k].length || v.some((x, i) => x !== options[k][i])) { options[k] = v; oC = true; } });
-  if (nP || nW) ppmSaveStore();
+  ['project', 'ppmProject', 'ppmActivity'].forEach(k => { if (!Array.isArray(options[k])) return; const seen = new Set(), v = options[k].map(k === 'ppmActivity' ? actCanon : pjCanon).filter(x => { const l = String(x).toLowerCase(); if (!x || seen.has(l)) return false; seen.add(l); return true; }); if (v.length !== options[k].length || v.some((x, i) => x !== options[k][i])) { options[k] = v; oC = true; } });
+  if (nP || nW || nA || dd.del || dd.rn) ppmSaveStore();
   if (rP || rW) save();
   if (oC) saveOpts();
-  if (nP + nW + rP + rW) toast(`ปรับข้อมูลให้ตรงกัน: ชื่อโครงการ ${nP + rP} งาน • ตัดชื่อซ้ำในเลข WO ${nW + rW} งาน`);
+  const msg = [nP + rP && `ชื่อโครงการ ${nP + rP} งาน`, nW + rW && `ตัดชื่อซ้ำในเลข WO ${nW + rW} งาน`, nA && `ชื่อ Activity ${nA} งาน`, dd.del && `รวมงานซ้ำ ${dd.del} งาน`, dd.rn && `เรียง Round ใหม่ ${dd.rn} งาน`].filter(Boolean);
+  if (msg.length) toast('ปรับข้อมูลให้ตรงกัน: ' + msg.join(' • '));
 }
 
 function pjLabelAs(name, as) {
@@ -1879,7 +1893,7 @@ function savePpm() {
       pid: old ? old.pid : ppmNextId++,
       year: +v('pp-year') || 2026, month: +v('pp-month') || 1, no: old ? old.no : nextNo++,
       plant, projectAs: plant ? 'code' : '', capacity: numOr($('pp-cap').value), unit: $('pp-unit').value.trim()||'MW.',
-      owner, activity: v('pp-activity').trim(), type: v('pp-type').trim()||'QPM', round: v('pp-round').trim(),
+      owner, activity: actCanon(v('pp-activity')), type: v('pp-type').trim()||'QPM', round: v('pp-round').trim(),
       budget: numOr(v('pp-budget'))||0, actual: numOr(v('pp-actual'))||0,
       progress: Math.max(0, Math.min(100, +v('pp-progress')||0))/100,
       start: v('pp-start'), end: v('pp-end'), days: numOr(v('pp-days'))||0,
