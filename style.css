@@ -1320,3 +1320,9 @@ html[data-view="phone"] .pv-kpi { grid-template-columns: repeat(2, 1fr); row-gap
 html[data-view="phone"] .pv-det > td { padding: 10px; } html[data-view="phone"] .pv-det-in { grid-template-columns: minmax(0, 1fr); gap: 12px; }
 html[data-view="phone"] .pv-sub { flex-wrap: wrap; gap: 2px 10px; } html[data-view="phone"] .pv-sd { flex-basis: 100%; }
 html[data-view="phone"] .pv-det-in { position: sticky; left: 10px; max-width: calc(100vw - 60px); }
+/* v1.18 — นำเข้า PM Plan: เทียบกับงานในเว็บ */
+.pv-imp-row label { cursor: pointer; }
+.pv-imp-acts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0 0 24px; }
+.pv-chip { font-size: 12px; padding: 2px 9px; border-radius: 10px; background: #eef3f0; }
+.pv-chip.new { background: #e3edf9; color: #2459a0; } .pv-chip.mg { background: #fff1d6; color: #8a5a00; } .pv-chip.up { background: #dff2e6; color: #1d6b3e; }
+.pv-mg { margin: 4px 0 0 24px; font-size: 12px; } .pv-mg summary { cursor: pointer; color: #2e6b4f; } .pv-mg div { padding: 3px 0; border-bottom: 1px dotted #e1e7e3; }
