@@ -1170,3 +1170,78 @@ body[data-tab="leave"] .content { max-width: none; }
 .pji-v { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; } .pji-none { color: #a0a39d; font-size: 12px; }
 .pji-v a.phone-chip { text-decoration: none; color: inherit; }
 @media (max-width: 700px) { .pji-grid { grid-template-columns: 1fr; } }
+
+/* ═══ v1.14: มุมมองหน้าจอ (html[data-view] ตั้งโดย view.js) ═══ */
+.view-wrap { position: relative; }
+.view-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 900; width: 230px; background: #fff; color: var(--dark); border-radius: 12px; box-shadow: 0 12px 32px rgba(0,0,0,.25); padding: 6px; }
+.view-menu[hidden] { display: none; }
+.vm-h { font-size: 11px; font-weight: 700; color: #8a8f88; padding: 4px 8px 6px; }
+.view-menu button { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; border: 0; background: none; padding: 7px 8px; border-radius: 8px; cursor: pointer; font: inherit; }
+.view-menu button:hover { background: #eef5f0; } .view-menu button.on { background: #e5f0e8; box-shadow: inset 3px 0 0 #35654E; }
+.view-menu b { display: block; font-size: 13px; color: #1f3b30; } .view-menu small { display: block; font-size: 11px; color: #8a8f88; }
+.vm-ic { font-size: 18px; width: 24px; text-align: center; }
+.header .btn-backup { margin-right: 0; } .header > .btn-backup, .header > a.btn-backup, .view-wrap { margin-left: 6px; }
+
+/* กรอบตัวอย่าง (เลือก iPad / มือถือ บนจอใหญ่) */
+html[data-view-forced] { background: #d9d6cc; }
+html[data-view-forced="phone"] body { max-width: 430px; margin: 0 auto; min-height: 100vh; box-shadow: 0 0 0 1px #c9c4b6, 0 10px 40px rgba(0,0,0,.25); }
+html[data-view-forced="tablet"] body { max-width: 834px; margin: 0 auto; min-height: 100vh; box-shadow: 0 0 0 1px #c9c4b6, 0 10px 40px rgba(0,0,0,.25); }
+html[data-view-forced="phone"] .modal-overlay { left: calc(50% - 215px); right: calc(50% - 215px); }
+html[data-view-forced="tablet"] .modal-overlay { left: calc(50% - 417px); right: calc(50% - 417px); }
+
+/* ── iPad / แท็บเล็ต ── */
+html[data-view="tablet"] .content { padding: 12px; }
+html[data-view="tablet"] .header-sub { display: none; }
+html[data-view="tablet"] .kpi-grid { grid-template-columns: repeat(3, 1fr) !important; }
+html[data-view="tablet"] .charts-grid { grid-template-columns: repeat(2, 1fr) !important; }
+html[data-view="tablet"] .charts-grid > :first-child { grid-column: 1 / -1; }
+html[data-view="tablet"] .form-grid.cols-3, html[data-view="tablet"] .form-grid.cols-4, html[data-view="tablet"] .pj-modal .form-grid.cols-4 { grid-template-columns: repeat(2, 1fr) !important; }
+html[data-view="tablet"] .wl-filters { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+html[data-view="tablet"] .wl-kpis { grid-template-columns: repeat(3, 1fr) !important; }
+html[data-view="tablet"] .egrid5 { grid-template-columns: repeat(3, 1fr) !important; }
+html[data-view="tablet"] .egrid3, html[data-view="tablet"] .egrid2 { grid-template-columns: 1fr !important; }
+html[data-view="tablet"] .al-grid { grid-template-columns: 1fr 1fr !important; }
+html[data-view="tablet"] .modal, html[data-view="tablet"] .modal-wide, html[data-view="tablet"] .pj-modal { max-width: 96vw !important; width: 96vw; }
+html[data-view="tablet"] .cal-cell { min-height: 92px; }
+
+/* ── มือถือ ── */
+html[data-view="phone"] body { font-size: 13px; }
+html[data-view="phone"] .header { padding: 0 10px; height: 52px; gap: 6px; }
+html[data-view="phone"] .header-logo-img { height: 28px; }
+html[data-view="phone"] .header-title { font-size: 14px; }
+html[data-view="phone"] .header-sub, html[data-view="phone"] .hb-txt { display: none; }
+html[data-view="phone"] .header .btn-backup { padding: 6px 9px; font-size: 14px; }
+html[data-view="phone"] .cloud-chip { max-width: 92px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 8px; font-size: 11px; margin-right: 0; }
+html[data-view="phone"] .tab { padding: 10px 12px; font-size: 12.5px; white-space: nowrap; }
+html[data-view="phone"] .content { padding: 8px; }
+html[data-view="phone"] .kpi-grid { grid-template-columns: repeat(2, 1fr) !important; gap: 8px; margin-bottom: 12px; }
+html[data-view="phone"] .kpi-card { padding: 12px 10px; }
+html[data-view="phone"] .kpi-value { font-size: 24px !important; }
+html[data-view="phone"] .charts-grid, html[data-view="phone"] .charts-grid.charts-3 { grid-template-columns: 1fr !important; }
+html[data-view="phone"] .form-grid, html[data-view="phone"] .form-grid.cols-2, html[data-view="phone"] .form-grid.cols-3, html[data-view="phone"] .form-grid.cols-4, html[data-view="phone"] .pj-modal .form-grid.cols-4 { grid-template-columns: 1fr !important; }
+html[data-view="phone"] .table-header { flex-wrap: wrap; gap: 8px; padding: 10px; }
+html[data-view="phone"] .table-header h3 { flex: 1 1 100%; }
+html[data-view="phone"] .table-header .search-input, html[data-view="phone"] .table-header .filter-sel { flex: 1 1 100%; width: 100%; min-width: 0; }
+html[data-view="phone"] .table-header .btn-primary, html[data-view="phone"] .table-header .btn-secondary { flex: 1 1 auto; }
+html[data-view="phone"] table { font-size: 12px; }
+html[data-view="phone"] .wl-filters { grid-template-columns: 1fr 1fr !important; }
+html[data-view="phone"] .wl-f-search, html[data-view="phone"] .wl-f-range { grid-column: 1 / -1; }
+html[data-view="phone"] .wl-kpis { grid-template-columns: repeat(2, 1fr) !important; }
+html[data-view="phone"] .egrid5 { grid-template-columns: repeat(2, 1fr) !important; }
+html[data-view="phone"] .egrid3, html[data-view="phone"] .egrid2, html[data-view="phone"] .al-grid { grid-template-columns: 1fr !important; }
+html[data-view="phone"] .exec-bar, html[data-view="phone"] .eb-p { flex-wrap: wrap; }
+html[data-view="phone"] .modal-overlay { align-items: stretch; }
+html[data-view="phone"] .modal, html[data-view="phone"] .modal-wide, html[data-view="phone"] .pj-modal { width: 100% !important; max-width: none !important; max-height: none; height: 100%; border-radius: 0; padding: 14px; }
+html[data-view="phone"] .modal-wide .modal-body { padding: 10px 4px; }
+html[data-view="phone"] .modal-footer { flex-wrap: wrap; gap: 8px; }
+html[data-view="phone"] .cal-toolbar { padding: 10px; gap: 6px; }
+html[data-view="phone"] .cal-toolbar h3 { flex: 1 1 100%; order: -1; }
+html[data-view="phone"] .cal-cell { min-height: 64px; font-size: 10px; }
+html[data-view="phone"] .cal-chip span, html[data-view="phone"] .cal-chip em { display: none; }
+html[data-view="phone"] .st-grid, html[data-view="phone"] .wel-grid { grid-template-columns: 1fr !important; padding: 8px; }
+html[data-view="phone"] .wel-head { flex-direction: column; align-items: stretch; }
+html[data-view="phone"] .wel-acts { justify-content: stretch; } html[data-view="phone"] .wel-acts > * { flex: 1 1 auto; }
+html[data-view="phone"] .wel-pick { grid-template-columns: 1fr; }
+html[data-view="phone"] .pji-grid { grid-template-columns: 1fr; }
+html[data-view="phone"] .wc-grid { grid-template-columns: 1fr; }
+html[data-view="phone"] .st-form { flex-direction: column; align-items: stretch; }
