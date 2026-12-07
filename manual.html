@@ -37,7 +37,7 @@
 </head>
 <body>
 <header><div class="in">
-  <div><h1>📖 คู่มือการใช้งาน O&amp;M GREENERGY</h1><p>อัปเดตล่าสุด <b id="upd">5 ธันวาคม 2026</b> • เวอร์ชัน <b id="ver">v1.12</b> • ระบบบันทึกและวางแผนงานบำรุงรักษาของทีม O&amp;M</p></div>
+  <div><h1>📖 คู่มือการใช้งาน O&amp;M GREENERGY</h1><p>อัปเดตล่าสุด <b id="upd">7 ธันวาคม 2026</b> • เวอร์ชัน <b id="ver">v1.13</b> • ระบบบันทึกและวางแผนงานบำรุงรักษาของทีม O&amp;M</p></div>
   <a href="./">← กลับไปหน้าระบบ</a>
 </div></header>
 
@@ -62,6 +62,7 @@
   <h2>🆕 มีอะไรใหม่</h2>
   <table class="log">
     <tr><th>เวอร์ชัน</th><th>วันที่</th><th>การเปลี่ยนแปลง</th></tr>
+    <tr><td>v1.13</td><td>7 ธ.ค. 2026</td><td>Corrective maintenance แสดง Project เป็น <b>Ref.code (ERP)</b> ทั้งหมด • Plan PM &amp; AN แสดงเป็น <b>Project code (OM)</b> ทั้งหมด • ฟอร์มทั้งสองแสดง GPS และข้อมูลติดต่อของโครงการที่เลือก</td></tr>
     <tr><td>v1.12</td><td>5 ธ.ค. 2026</td><td>Project list OM: ปุ่ม <b>📥 นำเข้าจาก Excel</b> อัปเดตข้อมูลโครงการจากไฟล์ 10 Customer database (จับคู่ด้วยชื่อโครงการ ข้ามช่องที่ว่าง ตรวจก่อนบันทึก)</td></tr>
     <tr><td>v1.11</td><td>4 ธ.ค. 2026</td><td>Project list OM: ช่อง Project แสดง Ref.code (ERP) และ Project code (OM) เช่น Ryobi / 2024OM-RYOBI • Drop-down Project ในฟอร์ม Corrective maintenance และ Plan PM &amp; AN แยก Ref.code และ Project code เป็นคนละบรรทัด เลือกอันไหนช่องแสดงอันนั้น พร้อมช่องค้นหา</td></tr>
     <tr><td>v1.10</td><td>4 ธ.ค. 2026</td><td>ฟอร์ม Project: สลับช่อง Project code (OM) ไว้ก่อน Project name (OM) • Work Order ต่อท้าย <b>Ref.code (ERP)</b> ของโครงการด้วย • แก้ช่องที่ว่างในฟอร์มขึ้นคำว่า "undefined"</td></tr>
@@ -111,7 +112,8 @@
   <h3>เพิ่มงานใหม่</h3>
   <ol>
     <li>กด <b>➕ เพิ่มรายการงาน</b></li>
-    <li>เลือก Owner แล้วเลือก Project (แสดงเฉพาะโครงการของ Owner นั้น) — ในรายการ Ref.code (ERP) และ Project code (OM) ของแต่ละโครงการแยกเป็นคนละบรรทัด เช่น "Ryobi" กับ "2024OM-RYOBI" (ป้าย ERP / OM ด้านขวา) เลือกบรรทัดไหน ช่องจะแสดงชื่อนั้น และระบบจำไว้ในงาน • ทั้งสองบรรทัดคือโครงการเดียวกัน • พิมพ์ค้นหาได้</li>
+    <li>เลือก Owner แล้วเลือก Project (แสดงเฉพาะโครงการของ Owner นั้น) — โครงการแสดงเป็น <b>Ref.code (ERP)</b> เช่น Ryobi ทั้งใน Drop-down และในตาราง (ชี้ที่ชื่อเพื่อดูชื่อเต็ม • โครงการที่ยังไม่มี Ref.code แสดงชื่อ) • พิมพ์ค้นหาได้ด้วยรหัสหรือชื่อ</li>
+    <li>เลือก Project แล้วจะเห็น <b>GPS</b> (📋 คัดลอก / 🗺️ แผนที่) และ <b>☎ ติดต่อ</b> ของโครงการนั้นจาก Project list OM ใต้ช่อง Project • ปุ่ม 📋 คัดลอกทั้งหมดใช้ส่งต่อให้ทีมได้</li>
     <li>กรอกวันที่ ประเภทงาน Operator และรายละเอียด แล้วกด <b>💾 บันทึก</b></li>
   </ol>
   <table><tr><th>ช่อง</th><th>ความหมาย</th><th>บังคับ</th></tr>
@@ -145,7 +147,7 @@
   <h2>3. Plan PM &amp; AN</h2>
   <p class="lead">แผนงาน QPM (Quarterly PM) และ AN (Annual) ของทุกโครงการ พร้อมสรุปและกราฟ BOQ เทียบ Actual</p>
   <ol>
-    <li>กด <b>➕ เพิ่มงาน</b> → เลือก Owner และ Project (เลือกได้ทั้ง Ref.code หรือ Project code แบบเดียวกับฟอร์มงาน • ข้อมูลโครงการเติมให้เองจาก Project list OM)</li>
+    <li>กด <b>➕ เพิ่มงาน</b> → เลือก Owner และ Project (แสดงเป็น <b>Project code (OM)</b> เช่น 2024OM-RYOBI ทั้งใน Drop-down และในตาราง • มี GPS และ ☎ ติดต่อของโครงการให้ดูใต้ช่อง Project • ข้อมูลโครงการเติมให้เองจาก Project list OM)</li>
     <li>กรอก Activity, ประเภท (QPM/AN), Round, Start และจำนวนวัน (END คำนวณให้)</li>
     <li>กรอก BOQ, Actual, Progress (%), Subcontractor และ Operator แล้วบันทึก • เพิ่มหลายแถวในฟอร์มเดียวได้</li>
   </ol>

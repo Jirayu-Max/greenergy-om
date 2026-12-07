@@ -361,7 +361,7 @@ function renderDrill() {
   $('drill-title').textContent = `${drillCtx.title} — ${jobs.length} รายการ`;
   $('drill-tbody').innerHTML = jobs.length ? jobs.map(r => `
     <tr>
-      <td>${r.date||'-'}</td><td>${r.finish||'-'}</td><td>${esc(r.project)}</td>
+      <td>${r.date||'-'}</td><td>${r.finish||'-'}</td><td title="${esc(r.project)}">${esc(cmProj(r.project))}</td>
       <td>${typeChip(r.typeOfWork)}</td>
       <td style="max-width:210px;font-size:11px">${detailCell(r.details, r.detailLog)}</td>
       <td>${opsBr(r)}</td><td>${statBadge(r.status)}</td><td>${reportBadge(r.report)}</td>
@@ -502,7 +502,7 @@ function renderWorkLog() {
       <td style="white-space:nowrap;text-align:center">${r.date||'-'}</td>
       <td style="white-space:nowrap;text-align:center">${r.finish||'<span style=\"color:#ccc\">-</span>'}</td>
       <td style="white-space:nowrap;text-align:center">${hasNum(r.slaHours)?(slaActualH(r)!=null?slaActualH(r)+' / ':'')+(+r.slaHours)+' H':(r.slaDue?esc(r.slaDue):'<span style=\"color:#ccc\">-</span>')}</td>
-      <td class="wl-strong">${esc(r.project)}</td>
+      <td class="wl-strong" title="${esc(r.project)}">${esc(cmProj(r.project))}</td>
       <td class="wl-strong">${esc(r.owner)}</td>
       <td>${typeChip(r.typeOfWork)}</td>
       <td style="max-width:190px;font-size:11px">${jdCell(r.jobDescriptions)}</td>
@@ -529,7 +529,7 @@ function renderDaily() {
   $('d-inprog').textContent = rs.filter(r=>r.status==='กำลังดำเนินการ').length;
   $('d-tbody').innerHTML = rs.length ? rs.map(r => `
     <tr>
-      <td>${r.finish||'-'}</td><td>${esc(r.project)}</td><td>${esc(r.owner)}</td><td>${typeChip(r.typeOfWork)}</td>
+      <td>${r.finish||'-'}</td><td title="${esc(r.project)}">${esc(cmProj(r.project))}</td><td>${esc(r.owner)}</td><td>${typeChip(r.typeOfWork)}</td>
       <td style="font-size:11px">${jdCell(r.jobDescriptions)}</td>
       <td style="font-size:11px">${detailCell(r.details, r.detailLog)}</td><td style="white-space:nowrap">${opsBr(r)}</td>
       <td style="text-align:center">${daysPassed(r)}</td>
@@ -617,8 +617,9 @@ function pjPickerInit(id) {
 function pjPickerLabel(id) {
   const sel = $(id), btn = $(id + '-pk'); if (!sel || !btn) return;
   btn.disabled = sel.disabled; const v = sel.value;
+  pjInfoRender(id);
   if (!v) { btn.innerHTML = '<span class="pk-ph">— เลือก Project —</span>'; btn.title = ''; return; }
-  btn.innerHTML = `<span class="pk-a">${esc(pjLabelAs(v, sel.dataset.as))}</span>`; btn.title = v;
+  btn.innerHTML = `<span class="pk-a">${esc(pjLabelAs(v, PJ_MODE[id] || sel.dataset.as))}</span>`; btn.title = v;
 }
 function pjPickerOpen(id) {
   pjPickerClose();
@@ -632,16 +633,18 @@ function pjPickerOpen(id) {
   const opts = [];
   [...sel.options].filter(o => o.value).forEach(o => {
     const p = (pjRecords || []).find(x => x.name === o.value), ref = p ? String(p.refErp || '').trim() : '', code = p ? String(p.codeOm || '').trim() : '';
+    const mode = PJ_MODE[id];
+    if (mode) { opts.push({ v: o.value, as: mode, t: pjLabelAs(o.value, mode), tag: '' }); return; }
     if (ref) opts.push({ v: o.value, as: 'ref', t: ref, tag: 'ERP' });
     if (code) opts.push({ v: o.value, as: 'code', t: code, tag: 'OM' });
     if (!ref && !code) opts.push({ v: o.value, as: 'name', t: o.value, tag: '' });
   });
   opts.forEach(o => { o.key = (o.t + ' ' + o.v).toLowerCase(); });
-  const curAs = sel.value ? (sel.dataset.as || (pjLabelAs(sel.value) === pjLabelAs(sel.value, 'ref') ? 'ref' : 'code')) : '';
+  const curAs = sel.value ? (PJ_MODE[id] || sel.dataset.as || (pjLabelAs(sel.value) === pjLabelAs(sel.value, 'ref') ? 'ref' : 'code')) : '';
   const list = pan.querySelector('.pk-list'), q = pan.querySelector('.pk-q');
   const render = () => {
     const s = q.value.trim().toLowerCase(), hit = opts.filter(o => !s || o.key.includes(s));
-    list.innerHTML = `<div class="pk-opt pk-none" data-v="" data-as="">— ไม่ระบุ —</div>` + (hit.length ? hit.map(o => `<div class="pk-opt${o.v === sel.value && (o.as === curAs || o.as === 'name') ? ' on' : ''}" data-v="${esc(o.v)}" data-as="${o.as}" title="${esc(o.v)}"><span class="pk-a">${esc(o.t)}</span>${o.tag ? `<span class="pk-tag">${o.tag}</span>` : ''}</div>`).join('') : '<div class="pk-empty">ไม่พบโครงการ</div>');
+    list.innerHTML = `<div class="pk-opt pk-none" data-v="" data-as="">— ไม่ระบุ —</div>` + (hit.length ? hit.map(o => `<div class="pk-opt${o.v === sel.value && (o.as === curAs || o.as === 'name' || PJ_MODE[id]) ? ' on' : ''}" data-v="${esc(o.v)}" data-as="${o.as}" title="${esc(o.v)}"><span class="pk-a">${esc(o.t)}</span>${o.tag ? `<span class="pk-tag">${o.tag}</span>` : ''}</div>`).join('') : '<div class="pk-empty">ไม่พบโครงการ</div>');
   };
   const pick = (v, as) => { sel.dataset.as = v ? as : ''; sel.value = v; sel.dispatchEvent(new Event('change', { bubbles: true })); pjPickerClose(); btn.focus(); };
   list.addEventListener('click', e => { const o = e.target.closest('.pk-opt'); if (o) pick(o.dataset.v, o.dataset.as); });
@@ -654,6 +657,22 @@ function pjPickerClose() { const p = $('pk-panel'); if (p) p.remove(); }
 document.addEventListener('click', e => { if (!e.target.closest('#pk-panel')) pjPickerClose(); });
 document.addEventListener('scroll', e => { if (!(e.target.closest && e.target.closest('#pk-panel'))) pjPickerClose(); }, true);
 window.addEventListener('resize', pjPickerClose);
+// Corrective maintenance แสดงโครงการเป็น Ref.code (ERP) • Plan PM & AN แสดงเป็น Project code (OM) (ไม่มีรหัส → ชื่อโครงการ)
+const PJ_MODE = { 'f-project': 'ref', 'pp-plant': 'code' }, PJ_INFO = { 'f-project': 'f-projinfo', 'pp-plant': 'pp-projinfo' };
+const cmProj = name => pjLabelAs(name, 'ref'), pmProj = name => pjLabelAs(name, 'code');
+// GPS + ติดต่อ ของโครงการที่เลือก (อ่านอย่างเดียว จาก Project list OM)
+function pjInfoRender(id) {
+  const box = $(PJ_INFO[id]); if (!box) return;
+  const p = (pjRecords || []).find(x => x.name === $(id).value);
+  if (!p) { box.innerHTML = ''; box.style.display = 'none'; return; }
+  const gps = String(p.gps || '').trim(), phones = p.phones || [], emails = p.emails || [];
+  const mapUrl = gps ? (/^https?:\/\//i.test(gps) ? gps : 'https://www.google.com/maps?q=' + encodeURIComponent(gps)) : '';
+  const copyAll = [p.name, gps && 'GPS: ' + gps, ...phones, ...emails].filter(Boolean).join('\n');
+  box.style.display = '';
+  box.innerHTML = `<div class="pji-h">📍 ข้อมูลจาก Project list OM <button type="button" class="btn-mini" data-copy="${esc(copyAll)}" onclick="copyShare(this.dataset.copy)" title="คัดลอกทั้งหมดส่งต่อ">📋 คัดลอกทั้งหมด</button></div>
+    <div class="pji-grid"><div><label>GPS (พิกัด / ลิงก์แผนที่)</label>${gps ? `<div class="pji-v"><span>${esc(gps)}</span> <button type="button" class="btn-mini" data-copy="${esc(gps)}" onclick="copyShare(this.dataset.copy)">📋</button> <a class="btn-mini" href="${esc(mapUrl)}" target="_blank" rel="noopener">🗺️ แผนที่</a></div>` : '<div class="pji-none">ยังไม่มีพิกัด</div>'}</div>
+    <div><label>☎ ติดต่อ</label>${phones.length || emails.length ? `<div class="pji-v">${phones.map(x => `<span class="phone-chip">☎ ${esc(x)}</span>`).join('')}${emails.map(x => `<a class="phone-chip" href="mailto:${esc(x)}">✉ ${esc(x)}</a>`).join('')}</div>` : '<div class="pji-none">ยังไม่มีข้อมูลติดต่อ</div>'}</div></div>`;
+}
 document.addEventListener('DOMContentLoaded', () => { pjPickerInit('f-project'); pjPickerInit('pp-plant'); });
 function fillProjectSelect(cur) {
   const ow = $('f-owner').value, seen = new Set(), names = [];
@@ -805,7 +824,7 @@ function saveRecord() {
     finish:      $('f-finish').value,
     received:    $('f-received').value,
     project:     pj,
-    projectAs:   pj ? ($('f-project').dataset.as || '') : '',
+    projectAs:   pj ? 'ref' : '',
     owner:       ow,
     typeOfWork:  tw,
     jobDescriptions: $('f-jobdesc').value ? [$('f-jobdesc').value] : [],
@@ -1712,7 +1731,7 @@ function renderPlanPM() {
     <tr class="row-click" onclick="rowEdit(event,'ppm',${r.pid})" title="คลิกเพื่อแก้ไข">
       <td style="text-align:center">${r.month}</td>
       <td style="text-align:center">${i+1}</td>
-      <td style="font-weight:600">${esc(r.plant)}</td>
+      <td style="font-weight:600" title="${esc(r.plant)}">${esc(pmProj(r.plant))}</td>
       <td style="white-space:nowrap">${woCell(r.workOrder)}</td>
       <td style="text-align:right">${r.capacity?(+r.capacity).toFixed(4):'-'}</td>
       <td>${esc(r.owner)}</td>
@@ -1813,7 +1832,7 @@ function savePpm() {
     const rec = {
       pid: old ? old.pid : ppmNextId++,
       year: +v('pp-year') || 2026, month: +v('pp-month') || 1, no: old ? old.no : nextNo++,
-      plant, projectAs: plant ? ($('pp-plant').dataset.as || '') : '', capacity: numOr($('pp-cap').value), unit: $('pp-unit').value.trim()||'MW.',
+      plant, projectAs: plant ? 'code' : '', capacity: numOr($('pp-cap').value), unit: $('pp-unit').value.trim()||'MW.',
       owner, activity: v('pp-activity').trim(), type: v('pp-type').trim()||'QPM', round: v('pp-round').trim(),
       budget: numOr(v('pp-budget'))||0, actual: numOr(v('pp-actual'))||0,
       progress: Math.max(0, Math.min(100, +v('pp-progress')||0))/100,
