@@ -16,7 +16,7 @@ const PV_MOVE = [
   { test: it => /grounding\s*res/i.test(it.desc), to: g => g.type === 'AN' && g.label === 'Low voltage', fb: 'Low voltage' },   // Grounding Resistance → Low voltage
 ];
 const PV_MEAS = [[/v-?i\s*test|string voltage/i, 'V-I Test'], [/dc\s*cable/i, 'Insulation Cable DC'], [/ac\s*cable/i, 'Insulation Cable AC'], [/grounding\s*res/i, 'Grounding Resistance']];
-let pvMode = 'all', pvProj = '', pvYear = '', pvMonth = '', pvType = '', pvAct = '', pvStat = '', pvSrch = '', pvOpen = new Set(), pvImp = null;
+let pvSvcInfo = null, pvMode = 'all', pvProj = '', pvYear = '', pvMonth = '', pvType = '', pvAct = '', pvStat = '', pvSrch = '', pvOpen = new Set(), pvImp = null;
 try { const s = JSON.parse(localStorage.getItem(PV_KEY) || '{}'); pvMode = s.m === 'proj' ? 'proj' : 'all'; pvProj = s.p || ''; pvYear = s.y || ''; } catch (e) {}
 const pvSel = () => { try { localStorage.setItem(PV_KEY, JSON.stringify({ m: pvMode, p: pvProj, y: pvYear })); } catch (e) {} };
 const pvIso = s => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
@@ -81,17 +81,15 @@ function pvRender() {
   const cap = pj.capacity || (all.find(r => r.capacity) || {}).capacity, owner = pj.owner || (all.find(r => r.owner) || {}).owner || '';
   $('pv-sub').textContent = [pvProj && pvProj !== pmProj(pvProj) ? pvProj : '', cap ? `${(+cap * 1000).toLocaleString('en-US', { maximumFractionDigits: 1 })} kWp` : '', owner].filter(Boolean).join(' · ');
   // ปีบริการ
-  const years = uniq(all.map(r => r.year)).filter(Boolean).sort((a, b) => a - b);
-  // อ่านเป็น Sheet ละ 1 ปี (v1.22): แสดงทีละปีเสมอ — ค่าเริ่มต้น = ปีปัจจุบัน (หรือปีล่าสุดที่ผ่านมา)
-  if (!years.includes(+pvYear)) { const ty = +today().slice(0, 4); pvYear = years.length ? String(years.includes(ty) ? ty : (years.filter(y => y <= ty).pop() || years[0])) : ''; }
-  const svc = y => { const r = all.find(x => x.year === y && x.svcYear); return r ? r.svcYear : years.indexOf(y) + 1; };
-  $('pv-fyear').innerHTML = years.length ? years.map(y => opt(y, pvYear, `ปีที่ ${svc(y)}`)).join('') : opt('', '', '—');
-  $('pv-years').innerHTML = years.map(y => {
-    const rs = all.filter(r => r.year === y), d = rs.filter(r => ppmStatusOf(r) === 'เสร็จแล้ว').length, pct = rs.length ? Math.round(d / rs.length * 100) : 0;
-    return `<button type="button" class="pv-yc${+pvYear === y ? ' on' : ''}" onclick="pvFilter('y','${y}')" title="Sheet ปีที่ ${svc(y)}"><b>ปีที่ ${svc(y)}</b><span class="pv-bar"><i style="width:${pct}%"></i></span><small>${d}/${rs.length} เสร็จ</small></button>`;
-  }).join('') || '<div class="pv-none">ยังไม่มีงานของโครงการนี้</div>';
+  // อ่านเป็น Sheet ละ 1 ปีบริการ (v1.22): ปีที่ N นับตามรอบในไฟล์ PM Plan (QPM 3 ครั้ง/ปี = 3 งานต่อปี, AN ปีละ 1 งานต่อ Activity) • มี "รวมทุกปี"
+  const sv = pvSvc(all), sheets = Array.from({ length: sv.n }, (_, i) => i + 1); pvSvcInfo = sv;
+  if (pvYear !== 'all' && !sheets.includes(+pvYear)) pvYear = sheets.length ? String(sv.cur) : 'all';
+  const card = (v, lbl, rs) => { const d = rs.filter(r => ppmStatusOf(r) === 'เสร็จแล้ว').length, pct = rs.length ? Math.round(d / rs.length * 100) : 0;
+    return `<button type="button" class="pv-yc${String(pvYear) === String(v) ? ' on' : ''}${v === 'all' ? ' all' : ''}" onclick="pvFilter('y','${v}')"><b>${lbl}</b><span class="pv-bar"><i style="width:${pct}%"></i></span><small>${d}/${rs.length} เสร็จ</small></button>`; };
+  $('pv-fyear').innerHTML = opt('all', pvYear, 'รวมทุกปี') + sheets.map(n => opt(n, pvYear, `ปีที่ ${n}`)).join('');
+  $('pv-years').innerHTML = all.length ? card('all', 'รวมทุกปี', all) + sheets.map(n => card(n, `ปีที่ ${n}`, all.filter(r => sv.of.get(r.pid) === n))).join('') : '<div class="pv-none">ยังไม่มีงานของโครงการนี้</div>';
   // ตัวกรอง
-  const inYear = all.filter(r => !pvYear || r.year === +pvYear);
+  const inYear = all.filter(r => pvYear === 'all' || sv.of.get(r.pid) === +pvYear);
   $('pv-fmonth').innerHTML = opt('', pvMonth, 'ทุกเดือน') + Array.from({ length: 12 }, (_, i) => opt(i + 1, pvMonth, `${i + 1}. ${PPM_MN[i + 1]}`)).join('');
   $('pv-ftype').innerHTML = opt('', pvType, 'ทุกประเภท') + uniq(all.map(r => r.type)).filter(Boolean).sort().map(t => opt(t, pvType)).join('');
   $('pv-fact').innerHTML = opt('', pvAct, 'ทุก Activity') + uniq(all.map(r => r.activity)).filter(Boolean).sort().map(t => opt(t, pvAct)).join('');
@@ -114,7 +112,7 @@ function pvRender() {
     let h = `<tr class="pv-row${open ? ' open' : ''}${st.k === 'done' ? ' done' : ''}" onclick="pvRowClick(event,${r.pid})" title="${has ? 'คลิกเพื่อดู/ซ่อนงานย่อย' : 'คลิกเพื่อแก้ไข'}">
       <td class="c nw">${has ? `<span class="pv-car">${open ? '▾' : '▸'}</span>` : ''}${ppmMonthTxt(r)}</td><td class="c">${no.get(r.pid)}</td>
       <td style="font-weight:600" title="${esc(r.plant)}">${esc(pmProj(r.plant))}</td><td class="nw">${woCell(r.workOrder)}</td>
-      <td class="r">${r.capacity ? (+r.capacity).toFixed(4) : '-'}</td><td>${esc(r.owner) || '-'}</td><td>${esc(r.activity) || '-'}</td>
+      <td class="r">${r.capacity ? (+r.capacity).toFixed(4) : '-'}</td><td>${esc(r.owner) || '-'}</td><td>${esc(r.activity) || '-'}${r.pmGuess ? ' <small class="pv-warn" title="ไฟล์ PM Plan ไม่ได้ระบายช่องแผนของปีนี้ — ระบบเติมให้ โดยใช้สัปดาห์เดียวกับปีใกล้เคียง">≈ ไม่มีแผนในไฟล์</small>' : ''}</td>
       <td class="c">${ppmTypeChip(r.type)}</td><td class="c nw">${esc(rmap.get(r.pid))}</td>
       <td class="nw">${esc(r.start) || '-'}</td><td class="nw">${esc(r.end) || '-'}</td><td class="c">${r.days || '-'}</td>
       <td style="min-width:120px">${progBar(Math.round((r.progress || 0) * 100))}</td><td><span class="pv-st ${st.k}">${st.th}</span></td></tr>`;
@@ -209,9 +207,9 @@ function pvBuild(sh, svcYear, project) {
   const G = {}, mv = [];
   sh.items.forEach(it => {
     const type = PV_PER[pvPer(it.per)]; if (!type || type === 'skip') return;
-    const M = pvMatch(it), label = pvLabel(it, type);
-    it.plan.forEach(i => {
-      const sub = { desc: it.desc, act: it.act, actual: M[i] || '' };
+    const M = pvMatch(it), label = pvLabel(it, type), ref = it.plan.length ? null : pvRefPlan(sh, it);
+    (ref || it.plan).forEach(i => {
+      const sub = { desc: it.desc, act: it.act, actual: M[i] || '' }; if (ref) sub.guess = true;
       const rule = type === 'AN' && PV_MOVE.find(x => x.test(it)); if (rule) { mv.push({ i, sub, rule }); return; }
       const m = Math.floor(i / 4) + 1, w = i % 4 + 1, key = `${project}|${sh.year}|${type}|${label}|${m}_${w}`;
       const g = G[key] = G[key] || { key, type, label, m, w, i, freq: it.per, subs: [], acts: [] };
@@ -223,7 +221,7 @@ function pvBuild(sh, svcYear, project) {
     if (!g) { const m = Math.floor(i / 4) + 1, w = i % 4 + 1, key = `${project}|${sh.year}|AN|${rule.fb}|${m}_${w}`; g = G[key] = G[key] || { key, type: 'AN', label: rule.fb, m, w, i, freq: 'Annually', subs: [], acts: [] }; }
     g.subs.push(sub); if (sub.actual) g.acts.push(sub.actual);
   });
-  return Object.values(G).map(g => ({ ...g, year: sh.year, svcYear, wk: pvWk(sh.year, g.m, g.w) }));
+  return Object.values(G).map(g => ({ ...g, guess: g.subs.length > 0 && g.subs.every(x => x.guess), year: sh.year, svcYear, wk: pvWk(sh.year, g.m, g.w) }));
 }
 function pvImport() {
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -302,7 +300,7 @@ function pvImpRows() {
     const nU = pl.filter(x => x.act === 'upd').length, mg = pl.filter(x => x.act === 'merge'), nN = pl.filter(x => x.act === 'new').length;
     const skip = uniq(sh.items.filter(it => PV_PER[pvPer(it.per)] === 'skip' || !PV_PER[pvPer(it.per)]).map(it => it.per || '-'));
     return `<div class="pv-imp-row"><label><input type="checkbox" class="pv-imp-ck" data-i="${i}" checked> <b>ปีที่ ${i + 1} · ${sh.year}</b> <small>(${esc(sh.sheet)})</small> — ${pl.length} Work order (QPM ${q} • AN ${an}) • เสร็จตามไฟล์ ${dn}</label>`
-      + `<div class="pv-imp-acts">${nN ? `<span class="pv-chip new">➕ ใหม่ ${nN}</span>` : ''}${mg.length ? `<span class="pv-chip mg">🔗 ตรงกับงานในเว็บ ${mg.length} → รวม ใช้วันที่ตามเว็บ</span>` : ''}${nU ? `<span class="pv-chip up">↻ อัปเดตงานที่นำเข้าไว้ ${nU}</span>` : ''}${skip.length ? ` <span class="pv-note">ไม่นำเข้า: ${esc(skip.join(', '))}</span>` : ''}</div>`
+      + `<div class="pv-imp-acts">${nN ? `<span class="pv-chip new">➕ ใหม่ ${nN}</span>` : ''}${mg.length ? `<span class="pv-chip mg">🔗 ตรงกับงานในเว็บ ${mg.length} → รวม ใช้วันที่ตามเว็บ</span>` : ''}${nU ? `<span class="pv-chip up">↻ อัปเดตงานที่นำเข้าไว้ ${nU}</span>` : ''}${pl.some(x => x.g.guess) ? ` <span class="pv-warn">≈ เติมแผนที่ไฟล์ไม่ได้ระบาย: ${esc(uniq(pl.filter(x => x.g.guess).map(x => x.g.label)).join(', '))}</span>` : ''}${skip.length ? ` <span class="pv-note">ไม่นำเข้า: ${esc(skip.join(', '))}</span>` : ''}</div>`
       + (mg.length ? `<details class="pv-mg"><summary>ดูงานที่จับคู่ (${mg.length})</summary>${mg.map(x => `<div>${woCell(x.r.workOrder)} ${esc(x.r.type)} · ${esc(x.r.activity || '-')} · เว็บ: <b>${esc(x.r.start || PPM_MN[x.r.month] + ' ' + x.r.year)}</b>${x.r.end && x.r.end !== x.r.start ? '–' + esc(x.r.end) : ''} (${esc(ppmStatusOf(x.r))}) ↔ ไฟล์: ${esc(x.g.label)} แผน ${esc(x.g.wk.a)}${x.drop ? ' <span class="pv-warn">• รวมงานที่นำเข้าซ้ำไว้ก่อนหน้า</span>' : ''}</div>`).join('')}</details>` : '')
       + '</div>';
   }).join('');
@@ -316,7 +314,7 @@ function pvApplyImport() {
   let no = Math.max(0, ...ppmRecords.map(r => +r.no || 0)) + 1, nNew = 0, nUpd = 0, nMg = 0; const out = [], keep = new Set(), drop = new Set();
   const keepSub = (subs, from) => subs.forEach(s => { const o = ((from && from.subs) || []).find(x => x.desc === s.desc && x.act === s.act); if (o && o.actual && !s.actual) s.actual = o.actual; });
   pvPlan(p, pick).forEach(({ g, act, r, drop: old }) => {
-    const acts = uniq(g.acts).join(', '), pm = { pmKey: g.key, subs: g.subs, planDate: g.wk.a, planEnd: g.wk.b, planWeek: 'W' + g.w, svcYear: g.svcYear, freq: g.freq, xlActual: acts };
+    const acts = uniq(g.acts).join(', '), pm = { pmKey: g.key, pmGuess: !!g.guess, subs: g.subs, planDate: g.wk.a, planEnd: g.wk.b, planWeek: 'W' + g.w, svcYear: g.svcYear, freq: g.freq, xlActual: acts };
     keep.add(g.key);
     if (act === 'merge') {                            // รอบซ้ำกับงานในเว็บ → ใช้วันที่เข้าทำ / WO / สถานะตามเว็บ
       keepSub(g.subs, r); keepSub(g.subs, old);
@@ -384,5 +382,44 @@ function pvDedupe() {
 function pvAdd() {
   openAddPpm();
   if (pvProj) { fillPpmProject(pvProj); $('pp-plant').value = pvProj; $('pp-plant').dispatchEvent(new Event('change')); }
-  const k = ppmRowIds()[0]; if (k != null && pvYear && $('pp-year-' + k)) { fillPpmYearEl($('pp-year-' + k), +pvYear); }
+  const k = ppmRowIds()[0], y = pvSheetYear(); if (k != null && y && $('pp-year-' + k)) fillPpmYearEl($('pp-year-' + k), y);
+}
+
+// ── ปีบริการ (Sheet) ────────────────────────────────────────────
+// งานที่นำเข้า: เรียงตามวันที่ในแต่ละกลุ่ม แล้วนับรอบต่อปีตามความถี่ (3 ครั้ง/ปี → 3 งาน/ปี, ปีละครั้ง → 1 งาน/ปี)
+// งานที่เพิ่มเอง: อยู่ในปีบริการที่ช่วงวันที่ครอบคลุม • ไม่มีงานนำเข้า → ใช้ปีปฏิทินแทน
+const PV_PERY = { 'quarterly': 4, '3 times a year': 3, 'semi-annually': 2, 'annually': 1, 'yearly': 1 };
+const pvDt = r => String(r.planDate || r.start || `${r.year}-${String(r.month || 1).padStart(2, '0')}-15`);
+function pvSvc(all) {
+  const of = new Map(), grp = {}, td = today();
+  all.filter(r => r.pmKey).forEach(r => { const k = r.type === 'QPM' ? 'QPM' : r.type + '|' + pvNorm(r.activity); (grp[k] = grp[k] || []).push(r); });
+  Object.values(grp).forEach(list => {
+    const per = PV_PERY[pvPer((list.find(r => PV_PERY[pvPer(r.freq)]) || {}).freq)] || (list[0].type === 'AN' ? 1 : 0); if (!per) return;
+    list.sort((a, b) => pvDt(a).localeCompare(pvDt(b))).forEach((r, i) => of.set(r.pid, Math.floor(i / per) + 1));
+  });
+  const st = {}; all.forEach(r => { const s = of.get(r.pid); if (s && (!st[s] || pvDt(r) < st[s])) st[s] = pvDt(r); });
+  const keys = Object.keys(st).map(Number).sort((a, b) => a - b);
+  if (!keys.length) {
+    const ys = uniq(all.map(r => r.year)).filter(Boolean).sort((a, b) => a - b), ty = +td.slice(0, 4);
+    all.forEach(r => of.set(r.pid, ys.indexOf(r.year) + 1));
+    const cur = ys.includes(ty) ? ys.indexOf(ty) + 1 : Math.max(1, ys.filter(y => y <= ty).length);
+    return { of, n: ys.length, cur, start: ys.map(y => `${y}-01-01`) };
+  }
+  for (let k = 2; k <= keys[keys.length - 1]; k++) if (!st[k]) st[k] = st[k - 1];
+  const n = keys[keys.length - 1], at = d => { let s = 1; for (let k = 1; k <= n; k++) if (st[k] && st[k] <= d) s = k; return s; };
+  all.forEach(r => { if (!of.has(r.pid)) of.set(r.pid, at(pvDt(r))); });
+  return { of, n, cur: at(td), start: Array.from({ length: n }, (_, i) => st[i + 1]) };
+}
+// ปีปฏิทินที่จะใส่ในฟอร์มเพิ่มงาน: ปีนี้ถ้าอยู่ใน Sheet ที่เลือก ไม่งั้นใช้ปีที่ Sheet เริ่ม
+function pvSheetYear() {
+  const sv = pvSvcInfo, ty = +today().slice(0, 4); if (!sv || pvYear === 'all' || !sv.start.length) return ty;
+  const i = +pvYear - 1, a = sv.start[i], b = sv.start[i + 1] || '9999'; if (!a) return ty;
+  return today() >= a && today() < b ? ty : +a.slice(0, 4);
+}
+// ไฟล์ไม่ได้ระบายช่องแผนของรายการปีละครั้งใน Sheet นี้ แต่ Sheet อื่นมี → ใช้สัปดาห์เดียวกับ Sheet ที่ใกล้ที่สุด (ปีก่อนก่อน)
+function pvRefPlan(sh, it) {
+  if (PV_PER[pvPer(it.per)] !== 'AN' || !pvImp) return null;
+  const others = pvImp.sheets.filter(s => s !== sh).sort((a, b) => Math.abs(a.year - sh.year) - Math.abs(b.year - sh.year) || a.year - b.year);
+  for (const s of others) { const o = s.items.find(x => x.sec === it.sec && x.desc === it.desc && x.plan.length); if (o) return [o.plan[0]]; }
+  return null;
 }

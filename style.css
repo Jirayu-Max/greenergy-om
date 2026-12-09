@@ -1283,6 +1283,7 @@ html[data-view="phone"] .cal-teamf { display: flex; align-items: center; gap: 6p
 .pv-yc { text-align: left; border: 1px solid transparent; background: #f1efe9; border-radius: 9px; padding: 9px 11px; cursor: pointer; font: inherit; color: #24382e; display: flex; flex-direction: column; gap: 6px; }
 .pv-yc b { font-size: 13px; } .pv-yc small { font-size: 11.5px; color: #66766e; }
 .pv-yc.on { background: #e2f1e8; border-color: #2e6b4f; }
+.pv-yc.all { background: #eaf0ec; } .pv-yc.all b { color: #1f4d38; } .pv-yc.all.on { background: #d5ebdd; }
 .pv-bar { display: block; height: 5px; background: #ddd9cf; border-radius: 3px; overflow: hidden; } .pv-bar i { display: block; height: 100%; background: #2e6b4f; border-radius: 3px; }
 .pv-none { color: #7a8a82; padding: 12px; }
 .pv-kpi { display: grid; grid-template-columns: repeat(4, 1fr); background: #fff; border: 1px solid #e1e8e3; border-radius: 12px; padding: 14px 6px; }
