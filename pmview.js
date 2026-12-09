@@ -82,12 +82,13 @@ function pvRender() {
   $('pv-sub').textContent = [pvProj && pvProj !== pmProj(pvProj) ? pvProj : '', cap ? `${(+cap * 1000).toLocaleString('en-US', { maximumFractionDigits: 1 })} kWp` : '', owner].filter(Boolean).join(' · ');
   // ปีบริการ
   const years = uniq(all.map(r => r.year)).filter(Boolean).sort((a, b) => a - b);
-  if (pvYear && !years.includes(+pvYear)) pvYear = '';
+  // อ่านเป็น Sheet ละ 1 ปี (v1.22): แสดงทีละปีเสมอ — ค่าเริ่มต้น = ปีปัจจุบัน (หรือปีล่าสุดที่ผ่านมา)
+  if (!years.includes(+pvYear)) { const ty = +today().slice(0, 4); pvYear = years.length ? String(years.includes(ty) ? ty : (years.filter(y => y <= ty).pop() || years[0])) : ''; }
   const svc = y => { const r = all.find(x => x.year === y && x.svcYear); return r ? r.svcYear : years.indexOf(y) + 1; };
-  $('pv-fyear').innerHTML = opt('', pvYear, 'ทุกปี') + years.map(y => opt(y, pvYear, `ปีที่ ${svc(y)} (${y})`)).join('');
+  $('pv-fyear').innerHTML = years.length ? years.map(y => opt(y, pvYear, `ปีที่ ${svc(y)}`)).join('') : opt('', '', '—');
   $('pv-years').innerHTML = years.map(y => {
     const rs = all.filter(r => r.year === y), d = rs.filter(r => ppmStatusOf(r) === 'เสร็จแล้ว').length, pct = rs.length ? Math.round(d / rs.length * 100) : 0;
-    return `<button type="button" class="pv-yc${+pvYear === y ? ' on' : ''}" onclick="pvFilter('y','${+pvYear === y ? '' : y}')"><b>ปีที่ ${svc(y)} · ${y}</b><span class="pv-bar"><i style="width:${pct}%"></i></span><small>${d}/${rs.length} เสร็จ</small></button>`;
+    return `<button type="button" class="pv-yc${+pvYear === y ? ' on' : ''}" onclick="pvFilter('y','${y}')" title="Sheet ปีที่ ${svc(y)}"><b>ปีที่ ${svc(y)}</b><span class="pv-bar"><i style="width:${pct}%"></i></span><small>${d}/${rs.length} เสร็จ</small></button>`;
   }).join('') || '<div class="pv-none">ยังไม่มีงานของโครงการนี้</div>';
   // ตัวกรอง
   const inYear = all.filter(r => !pvYear || r.year === +pvYear);
