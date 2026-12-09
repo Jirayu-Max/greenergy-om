@@ -185,7 +185,15 @@ function pvParseSheet(ws) {
     }
     items.push(it);
   }
-  return items.length ? { sheet: ws.name.trim(), year: y, title, items } : null;
+  // เดือน/ปีของแต่ละคอลัมน์ อ่านจากแถวเดือนจริง (v1.23) — Sheet อาจเริ่มเดือนไหนก็ได้ เช่น ธ.ค. 2024 – พ.ย. 2025
+  const cols = []; let last = null, pos = 0;
+  for (let i = 0; i < 48; i++) {
+    const v = pvVal(mr.getCell(c0 + i).value); let d = pvIso(v) ? v.slice(0, 7) : null;
+    if (!d) { if (!cols.length) d = `${y}-01`; else { const p = cols[i - 1]; d = pos >= 4 ? `${p.m === 12 ? p.y + 1 : p.y}-${String(p.m === 12 ? 1 : p.m + 1).padStart(2, '0')}` : `${p.y}-${String(p.m).padStart(2, '0')}`; } }
+    pos = d === last ? pos + 1 : 1; last = d;
+    cols.push({ y: +d.slice(0, 4), m: +d.slice(5, 7), w: Math.min(pos, 4) });
+  }
+  return items.length ? { sheet: ws.name.trim(), year: y, cols, title, items } : null;
 }
 // จับคู่วันที่ทำจริงกับรอบแผนของรายการเดียวกัน (ทำคนละสัปดาห์กับแผนได้: ก่อนแผน ≤ 4 สัปดาห์ / หลังแผน ≤ 16 สัปดาห์)
 function pvMatch(it) {
@@ -211,17 +219,17 @@ function pvBuild(sh, svcYear, project) {
     (ref || it.plan).forEach(i => {
       const sub = { desc: it.desc, act: it.act, actual: M[i] || '' }; if (ref) sub.guess = true;
       const rule = type === 'AN' && PV_MOVE.find(x => x.test(it)); if (rule) { mv.push({ i, sub, rule }); return; }
-      const m = Math.floor(i / 4) + 1, w = i % 4 + 1, key = `${project}|${sh.year}|${type}|${label}|${m}_${w}`;
-      const g = G[key] = G[key] || { key, type, label, m, w, i, freq: it.per, subs: [], acts: [] };
+      const { y, m, w } = pvCol(sh, i), key = `${project}|${sh.year}|${type}|${label}|${m}_${w}`;
+      const g = G[key] = G[key] || { key, type, label, y, m, w, i, freq: it.per, subs: [], acts: [] };
       g.subs.push(sub); if (sub.actual) g.acts.push(sub.actual);
     });
   });
   mv.forEach(({ i, sub, rule }) => {
     let g = Object.values(G).filter(rule.to).sort((a, b) => Math.abs(a.i - i) - Math.abs(b.i - i) || a.i - b.i)[0];
-    if (!g) { const m = Math.floor(i / 4) + 1, w = i % 4 + 1, key = `${project}|${sh.year}|AN|${rule.fb}|${m}_${w}`; g = G[key] = G[key] || { key, type: 'AN', label: rule.fb, m, w, i, freq: 'Annually', subs: [], acts: [] }; }
+    if (!g) { const { y, m, w } = pvCol(sh, i), key = `${project}|${sh.year}|AN|${rule.fb}|${m}_${w}`; g = G[key] = G[key] || { key, type: 'AN', label: rule.fb, y, m, w, i, freq: 'Annually', subs: [], acts: [] }; }
     g.subs.push(sub); if (sub.actual) g.acts.push(sub.actual);
   });
-  return Object.values(G).map(g => ({ ...g, guess: g.subs.length > 0 && g.subs.every(x => x.guess), year: sh.year, svcYear, wk: pvWk(sh.year, g.m, g.w) }));
+  return Object.values(G).map(g => ({ ...g, guess: g.subs.length > 0 && g.subs.every(x => x.guess), year: g.y, svcYear, wk: pvWk(g.y, g.m, g.w) }));
 }
 function pvImport() {
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -299,7 +307,7 @@ function pvImpRows() {
     const q = pl.filter(x => x.g.type === 'QPM').length, an = pl.length - q, dn = pl.filter(x => x.g.subs.every(pvSubDone)).length;
     const nU = pl.filter(x => x.act === 'upd').length, mg = pl.filter(x => x.act === 'merge'), nN = pl.filter(x => x.act === 'new').length;
     const skip = uniq(sh.items.filter(it => PV_PER[pvPer(it.per)] === 'skip' || !PV_PER[pvPer(it.per)]).map(it => it.per || '-'));
-    return `<div class="pv-imp-row"><label><input type="checkbox" class="pv-imp-ck" data-i="${i}" checked> <b>ปีที่ ${i + 1} · ${sh.year}</b> <small>(${esc(sh.sheet)})</small> — ${pl.length} Work order (QPM ${q} • AN ${an}) • เสร็จตามไฟล์ ${dn}</label>`
+    return `<div class="pv-imp-row"><label><input type="checkbox" class="pv-imp-ck" data-i="${i}" checked> <b>ปีที่ ${i + 1} · ${pvRange(sh)}</b> <small>(${esc(sh.sheet)})</small> — ${pl.length} Work order (QPM ${q} • AN ${an}) • เสร็จตามไฟล์ ${dn}</label>`
       + `<div class="pv-imp-acts">${nN ? `<span class="pv-chip new">➕ ใหม่ ${nN}</span>` : ''}${mg.length ? `<span class="pv-chip mg">🔗 ตรงกับงานในเว็บ ${mg.length} → รวม ใช้วันที่ตามเว็บ</span>` : ''}${nU ? `<span class="pv-chip up">↻ อัปเดตงานที่นำเข้าไว้ ${nU}</span>` : ''}${pl.some(x => x.g.guess) ? ` <span class="pv-warn">≈ เติมแผนที่ไฟล์ไม่ได้ระบาย: ${esc(uniq(pl.filter(x => x.g.guess).map(x => x.g.label)).join(', '))}</span>` : ''}${skip.length ? ` <span class="pv-note">ไม่นำเข้า: ${esc(skip.join(', '))}</span>` : ''}</div>`
       + (mg.length ? `<details class="pv-mg"><summary>ดูงานที่จับคู่ (${mg.length})</summary>${mg.map(x => `<div>${woCell(x.r.workOrder)} ${esc(x.r.type)} · ${esc(x.r.activity || '-')} · เว็บ: <b>${esc(x.r.start || PPM_MN[x.r.month] + ' ' + x.r.year)}</b>${x.r.end && x.r.end !== x.r.start ? '–' + esc(x.r.end) : ''} (${esc(ppmStatusOf(x.r))}) ↔ ไฟล์: ${esc(x.g.label)} แผน ${esc(x.g.wk.a)}${x.drop ? ' <span class="pv-warn">• รวมงานที่นำเข้าซ้ำไว้ก่อนหน้า</span>' : ''}</div>`).join('')}</details>` : '')
       + '</div>';
@@ -313,6 +321,9 @@ function pvApplyImport() {
   const pj = (pjRecords || []).find(x => x.name === p) || {};
   let no = Math.max(0, ...ppmRecords.map(r => +r.no || 0)) + 1, nNew = 0, nUpd = 0, nMg = 0; const out = [], keep = new Set(), drop = new Set();
   const keepSub = (subs, from) => subs.forEach(s => { const o = ((from && from.subs) || []).find(x => x.desc === s.desc && x.act === s.act); if (o && o.actual && !s.actual) s.actual = o.actual; });
+  const yrs = new Set(pick.map(i => pvImp.sheets[i].year)), sy = r => +String(r.pmKey || '').split('|')[1];
+  const newKeys = new Set(pick.flatMap(i => pvBuild(pvImp.sheets[i], i + 1, p).map(g => g.key)));
+  ppmRecords.forEach(r => { if (r.plant === p && r.pmKey && r.pmMerged && yrs.has(sy(r)) && !newKeys.has(r.pmKey)) ['pmKey', 'pmMerged', 'pmGuess', 'subs', 'planDate', 'planEnd', 'planWeek', 'svcYear', 'freq', 'xlActual', 'roundTotal', 'webDates', 'src'].forEach(k => delete r[k]); });
   pvPlan(p, pick).forEach(({ g, act, r, drop: old }) => {
     const acts = uniq(g.acts).join(', '), pm = { pmKey: g.key, pmGuess: !!g.guess, subs: g.subs, planDate: g.wk.a, planEnd: g.wk.b, planWeek: 'W' + g.w, svcYear: g.svcYear, freq: g.freq, xlActual: acts };
     keep.add(g.key);
@@ -338,9 +349,8 @@ function pvApplyImport() {
     pvRecalc(r);
   });
   // งานที่นำเข้าไว้แต่ไม่มีในไฟล์แล้ว: งานที่สร้างจากการนำเข้า → ลบ • งานเดิมของเว็บที่เคยรวมไว้ → คงไว้ แค่ยกเลิกการผูก
-  const yrs = new Set(pick.map(i => pvImp.sheets[i].year)), nb = ppmRecords.length;
-  ppmRecords.forEach(r => { if (r.plant === p && r.pmKey && r.pmMerged && yrs.has(+r.year) && !keep.has(r.pmKey)) ['pmKey', 'pmMerged', 'subs', 'planDate', 'planEnd', 'planWeek', 'svcYear', 'freq', 'xlActual', 'roundTotal', 'webDates', 'src'].forEach(k => delete r[k]); });
-  ppmRecords = ppmRecords.filter(r => !drop.has(r.pid) && !(r.plant === p && r.pmKey && !r.pmMerged && yrs.has(+r.year) && !keep.has(r.pmKey)));
+  const nb = ppmRecords.length;
+  ppmRecords = ppmRecords.filter(r => !drop.has(r.pid) && !(r.plant === p && r.pmKey && !r.pmMerged && yrs.has(sy(r)) && !keep.has(r.pmKey)));
   const nDel = nb - ppmRecords.length;
   ppmRoundSync();
   ['QPM', 'AN'].forEach(t => { if (Array.isArray(options.ppmType) && !options.ppmType.includes(t)) options.ppmType.push(t); });
@@ -422,4 +432,11 @@ function pvRefPlan(sh, it) {
   const others = pvImp.sheets.filter(s => s !== sh).sort((a, b) => Math.abs(a.year - sh.year) - Math.abs(b.year - sh.year) || a.year - b.year);
   for (const s of others) { const o = s.items.find(x => x.sec === it.sec && x.desc === it.desc && x.plan.length); if (o) return [o.plan[0]]; }
   return null;
+}
+
+// เดือน/ปี/สัปดาห์ของช่องที่ i ใน Sheet (ไฟล์เก่าที่ไม่มี cols: เริ่ม ม.ค.)
+const pvCol = (sh, i) => (sh.cols && sh.cols[i]) || { y: sh.year, m: Math.floor(i / 4) + 1, w: i % 4 + 1 };
+function pvRange(sh) {
+  const a = pvCol(sh, 0), b = pvCol(sh, 47), f = c => `${PPM_MN[c.m]} ${c.y}`;
+  return a.y === b.y && a.m === 1 && b.m === 12 ? String(a.y) : `${f(a)} – ${f(b)}`;
 }
