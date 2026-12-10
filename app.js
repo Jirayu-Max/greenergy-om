@@ -1588,7 +1588,7 @@ function ppmLoad() {
   ppmRecords.forEach(r => { if (r.year == null) r.year = r.start ? (parseInt(String(r.start).slice(0,4))||2026) : 2026; });
   ppmNextId = Math.max(0, ...ppmRecords.map(p=>p.pid||0)) + 1;
 }
-function ppmSaveStore() { ppmRoundSync(); localStorage.setItem(PPMKEY, JSON.stringify(ppmRecords)); }
+function ppmSaveStore() { if (typeof pvSubSync === "function") pvSubSync(); ppmRoundSync(); localStorage.setItem(PPMKEY, JSON.stringify(ppmRecords)); }
 function ppmTypeChip(t) {
   const m = {QPM:'b-done', AN:'b-blue', PPM:'b-medium'};
   return t ? `<span class="badge ${m[t]||'b-pending'}">${esc(t)}</span>` : '<span style="color:#ccc">–</span>';

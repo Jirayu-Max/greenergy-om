@@ -12,10 +12,10 @@ const PV_PER_TH = { 'quarterly': 'ราย 3 เดือน', '3 times a year'
 const PV_SEC = [[/thermo/i, 'Thermography'], [/low\s*voltage|communication/i, 'Low voltage'], [/inverter/i, 'Regular Maintenance'], [/water/i, 'Water System'], [/clean/i, 'Inspection & Cleaning']];
 // รายการรายปีที่ให้ไปเป็นงานย่อยของงานอื่น: ใส่ในงานเป้าหมายสัปดาห์เดียวกัน ไม่มี → งานเป้าหมายที่ใกล้ที่สุดของปีนั้น • ปีที่ไม่มีงานเป้าหมาย → แยกเป็นงาน AN ชื่อ fb
 const PV_MOVE = [
-  { test: it => /inverter/i.test(it.sec), to: g => g.type === 'QPM', fb: 'Regular Maintenance' },                     // Regular Maintenance → Inspection & Cleaning
+  { test: it => /inverter/i.test(it.sec) && !/thermo|measure/i.test(it.act), to: g => g.type === 'QPM', fb: 'Regular Maintenance' },                     // Regular Maintenance → Inspection & Cleaning
   { test: it => /grounding\s*res/i.test(it.desc), to: g => g.type === 'AN' && g.label === 'Low voltage', fb: 'Low voltage' },   // Grounding Resistance → Low voltage
 ];
-const PV_MEAS = [[/v-?i\s*test|string voltage/i, 'V-I Test'], [/dc\s*cable/i, 'Insulation Cable DC'], [/ac\s*cable/i, 'Insulation Cable AC'], [/grounding\s*res/i, 'Grounding Resistance']];
+const PV_MEAS = [[/(v-?i|i-?v)\s*test|string voltage/i, 'V-I Test'], [/resistance of the dc and ac|dc and ac (wire|cable)/i, 'Insulation Cable'], [/pv-?mdb|mdb cabinet/i, 'Low voltage'], [/rmu|ring main/i, 'RMU'], [/transformer/i, 'Transformer'], [/dc\s*cable/i, 'Insulation Cable DC'], [/ac\s*cable/i, 'Insulation Cable AC'], [/grounding\s*res/i, 'Grounding Resistance']];
 let pvSvcInfo = null, pvMode = 'all', pvProj = '', pvYear = '', pvMonth = '', pvType = '', pvAct = '', pvStat = '', pvSrch = '', pvOpen = new Set(), pvImp = null;
 try { const s = JSON.parse(localStorage.getItem(PV_KEY) || '{}'); pvMode = s.m === 'proj' ? 'proj' : 'all'; pvProj = s.p || ''; pvYear = s.y || ''; } catch (e) {}
 const pvSel = () => { try { localStorage.setItem(PV_KEY, JSON.stringify({ m: pvMode, p: pvProj, y: pvYear })); } catch (e) {} };
@@ -158,8 +158,12 @@ function pvVal(v) {
 }
 const PV_NOFILL = ['FFE2E0D8', 'FFBCBEC0', 'FFFFFFFF', 'FF000000'];
 function pvFill(c) {
-  const f = c && c.fill; if (!f || f.type !== 'pattern' || f.pattern !== 'solid' || !f.fgColor || !f.fgColor.argb) return false;
-  return !PV_NOFILL.includes(String(f.fgColor.argb).toUpperCase());
+  const f = c && c.fill; if (!f || f.type !== 'pattern' || f.pattern !== 'solid' || !f.fgColor) return false;
+  const fg = f.fgColor;
+  if (fg.argb) return !PV_NOFILL.includes(String(fg.argb).toUpperCase());
+  if (fg.theme != null) return +fg.theme >= 3;                 // สีจากชุดธีมของ Excel (v1.24) — 0–2 = ขาว/ดำ/เทาพื้นหลัง ไม่ใช่แผน
+  if (fg.indexed != null) return ![8, 9, 64, 65].includes(+fg.indexed);
+  return false;
 }
 function pvParseSheet(ws) {
   let hr = 0;
@@ -174,9 +178,13 @@ function pvParseSheet(ws) {
   for (let r = hr + 3; r <= ws.rowCount; r++) {
     const row = ws.getRow(r), a = pvVal(row.getCell(1).value), b = pvVal(row.getCell(2).value);
     if (/^actual$/i.test(pvVal(row.getCell(4).value))) continue;     // แถว Actual (เซลล์ผสานคืนค่าของแถวบน)
-    if (a && a !== '-' && b) { sec = b; continue; }
-    if (a !== '-' || !b) continue;
-    const it = { sec, desc: b, act: pvVal(row.getCell(3).value), per: pvVal(row.getCell(4).value), plan: [], actual: [] };
+    // แถวงาน = มีความถี่ในคอลัมน์ D (เลขข้อ "-", "1.1" หรือว่างก็ได้ — v1.24) • แถวหัวข้อ = ไม่มีความถี่ หรือเซลล์ผสานทั้งแถว
+    const d = pvVal(row.getCell(4).value);
+    if (!b) continue;
+    if (!d || d === b) { if (a || d === b) sec = b; continue; }
+    let desc = b; const nb = pvVal(ws.getRow(r + 1).getCell(2).value);
+    if (/^actual$/i.test(pvVal(ws.getRow(r + 1).getCell(4).value)) && nb && nb !== b) desc += ' ' + nb;   // คำอธิบายยาวที่พิมพ์ต่อในแถว Actual
+    const it = { sec, desc, act: pvVal(row.getCell(3).value), per: pvVal(row.getCell(4).value), plan: [], actual: [] };
     const ar = /^actual$/i.test(pvVal(ws.getRow(r + 1).getCell(4).value)) ? ws.getRow(r + 1) : null;
     for (let i = 0; i < 48; i++) {
       if (pvFill(row.getCell(c0 + i))) it.plan.push(i);
@@ -207,14 +215,18 @@ function pvMatch(it) {
 }
 function pvLabel(it, type) {
   if (type === 'QPM') return 'Inspection & Cleaning';
-  if (/measure/i.test(it.sec)) { const m = PV_MEAS.find(([re]) => re.test(it.desc)); return m ? m[1] : it.desc; }
-  const s = PV_SEC.find(([re]) => re.test(it.sec)); return s ? s[1] : (it.sec || it.desc);
+  // งานรายปี: ใช้หัวข้อในไฟล์ก่อน ถ้าไม่ใช่หัวข้อที่รู้จัก ใช้คอลัมน์ Activity (v1.24 — เช่น UACJ, GHM)
+  if (/measure/i.test(it.sec) || /measure/i.test(it.act)) { const m = PV_MEAS.find(([re]) => re.test(it.desc)); if (m) return m[1]; if (/measure/i.test(it.sec)) return it.desc; }
+  if (/thermo/i.test(it.act)) return 'Thermography';
+  const s = PV_SEC.find(([re]) => re.test(it.sec)) || PV_SEC.find(([re]) => re.test(it.desc)); if (s) return s[1];
+  if (/visual/i.test(it.act)) return 'Visual Inspect';
+  return actCanon(it.act) || it.sec || it.desc;
 }
 // แปลง 1 ชีตเป็นงาน (ยังไม่บันทึก)
 function pvBuild(sh, svcYear, project) {
   const G = {}, mv = [];
   sh.items.forEach(it => {
-    const type = PV_PER[pvPer(it.per)]; if (!type || type === 'skip') return;
+    const type = pvPerType(it.per); if (!type || type === 'skip') return;
     const M = pvMatch(it), label = pvLabel(it, type), ref = it.plan.length ? null : pvRefPlan(sh, it);
     (ref || it.plan).forEach(i => {
       const sub = { desc: it.desc, act: it.act, actual: M[i] || '' }; if (ref) sub.guess = true;
@@ -223,6 +235,14 @@ function pvBuild(sh, svcYear, project) {
       const g = G[key] = G[key] || { key, type, label, y, m, w, i, freq: it.per, subs: [], acts: [] };
       g.subs.push(sub); if (sub.actual) g.acts.push(sub.actual);
     });
+  });
+  // QPM ที่ระบายคนละสัปดาห์กับรอบหลัก (≤ 6 สัปดาห์) และไม่ซ้ำรายการ → รวมเข้ารอบที่ใกล้ที่สุด (v1.24)
+  const Q = Object.values(G).filter(g => g.type === 'QPM');
+  Q.sort((a, b) => a.subs.length - b.subs.length).forEach(g => {
+    if (!G[g.key]) return;
+    const t = Q.filter(x => x !== g && G[x.key] && x.subs.length > g.subs.length && Math.abs(x.i - g.i) <= 6 && !g.subs.some(s => x.subs.some(z => z.desc === s.desc)))
+      .sort((a, b) => Math.abs(a.i - g.i) - Math.abs(b.i - g.i))[0];
+    if (t) { t.subs.push(...g.subs); t.acts.push(...g.acts); delete G[g.key]; }
   });
   mv.forEach(({ i, sub, rule }) => {
     let g = Object.values(G).filter(rule.to).sort((a, b) => Math.abs(a.i - i) - Math.abs(b.i - i) || a.i - b.i)[0];
@@ -306,12 +326,29 @@ function pvImpRows() {
     const pl = p ? pvPlan(p, [i]) : pvBuild(sh, i + 1, '?').map(g => ({ g, act: 'new' }));
     const q = pl.filter(x => x.g.type === 'QPM').length, an = pl.length - q, dn = pl.filter(x => x.g.subs.every(pvSubDone)).length;
     const nU = pl.filter(x => x.act === 'upd').length, mg = pl.filter(x => x.act === 'merge'), nN = pl.filter(x => x.act === 'new').length;
-    const skip = uniq(sh.items.filter(it => PV_PER[pvPer(it.per)] === 'skip' || !PV_PER[pvPer(it.per)]).map(it => it.per || '-'));
+    const skip = uniq(sh.items.filter(it => { const t = pvPerType(it.per); return !t || t === 'skip'; }).map(it => it.per || '-'));
     return `<div class="pv-imp-row"><label><input type="checkbox" class="pv-imp-ck" data-i="${i}" checked> <b>ปีที่ ${i + 1} · ${pvRange(sh)}</b> <small>(${esc(sh.sheet)})</small> — ${pl.length} Work order (QPM ${q} • AN ${an}) • เสร็จตามไฟล์ ${dn}</label>`
       + `<div class="pv-imp-acts">${nN ? `<span class="pv-chip new">➕ ใหม่ ${nN}</span>` : ''}${mg.length ? `<span class="pv-chip mg">🔗 ตรงกับงานในเว็บ ${mg.length} → รวม ใช้วันที่ตามเว็บ</span>` : ''}${nU ? `<span class="pv-chip up">↻ อัปเดตงานที่นำเข้าไว้ ${nU}</span>` : ''}${pl.some(x => x.g.guess) ? ` <span class="pv-warn">≈ เติมแผนที่ไฟล์ไม่ได้ระบาย: ${esc(uniq(pl.filter(x => x.g.guess).map(x => x.g.label)).join(', '))}</span>` : ''}${skip.length ? ` <span class="pv-note">ไม่นำเข้า: ${esc(skip.join(', '))}</span>` : ''}</div>`
       + (mg.length ? `<details class="pv-mg"><summary>ดูงานที่จับคู่ (${mg.length})</summary>${mg.map(x => `<div>${woCell(x.r.workOrder)} ${esc(x.r.type)} · ${esc(x.r.activity || '-')} · เว็บ: <b>${esc(x.r.start || PPM_MN[x.r.month] + ' ' + x.r.year)}</b>${x.r.end && x.r.end !== x.r.start ? '–' + esc(x.r.end) : ''} (${esc(ppmStatusOf(x.r))}) ↔ ไฟล์: ${esc(x.g.label)} แผน ${esc(x.g.wk.a)}${x.drop ? ' <span class="pv-warn">• รวมงานที่นำเข้าซ้ำไว้ก่อนหน้า</span>' : ''}</div>`).join('')}</details>` : '')
       + '</div>';
   }).join('');
+}
+// งานย่อยตาม Activity (v1.24): งานของโครงการ + ประเภท + Activity เดียวกัน แสดงรายการงานย่อยชุดเดียวกันทุกรอบ ทุกปี
+// (รวมรายการจากไฟล์ PM Plan ทุกรอบ เรียงตามลำดับในไฟล์) • งานที่เพิ่มเองในเว็บก็ได้รายการเดียวกัน
+function pvSubSync() {
+  const K = r => `${r.plant}|${r.type}|${r.activity}`, sk = s => s.desc + '\u0001' + s.act, T = new Map();
+  (ppmRecords || []).filter(r => Array.isArray(r.subs) && r.subs.length && r.pmKey)
+    .sort((a, b) => String(a.planDate || '').localeCompare(String(b.planDate || '')))
+    .forEach(r => { const t = T.get(K(r)) || T.set(K(r), []).get(K(r));
+      let at = 0; r.subs.forEach(s => { const j = t.findIndex(x => sk(x) === sk(s)); if (j < 0) t.splice(at++, 0, { desc: s.desc, act: s.act }); else at = j + 1; }); });
+  (ppmRecords || []).forEach(r => {
+    const t = T.get(K(r)); if (!t) return;
+    const cur = Array.isArray(r.subs) ? r.subs : [], had = cur.length;
+    if (had === t.length && cur.every((s, i) => sk(s) === sk(t[i]))) return;
+    const fin = ppmStatusOf(r) === 'เสร็จแล้ว' ? (r.end || r.start || '') : '';
+    r.subs = t.map(x => { const o = cur.find(s => sk(s) === sk(x)); return o || { desc: x.desc, act: x.act, actual: had ? '' : fin }; });
+    if (!r.pmKey) r.webDates = true;                 // งานที่เพิ่มเองในเว็บ: สถานะ/วันที่ยังเป็นของเว็บ
+  });
 }
 function pvApplyImport() {
   if (!pvImp) return;
@@ -352,6 +389,7 @@ function pvApplyImport() {
   const nb = ppmRecords.length;
   ppmRecords = ppmRecords.filter(r => !drop.has(r.pid) && !(r.plant === p && r.pmKey && !r.pmMerged && yrs.has(sy(r)) && !keep.has(r.pmKey)));
   const nDel = nb - ppmRecords.length;
+  pvSubSync();
   ppmRoundSync();
   ['QPM', 'AN'].forEach(t => { if (Array.isArray(options.ppmType) && !options.ppmType.includes(t)) options.ppmType.push(t); });
   uniq(ppmRecords.filter(r => r.plant === p && r.pmKey).map(r => r.activity)).forEach(a => { if (Array.isArray(options.ppmActivity) && !options.ppmActivity.includes(a)) options.ppmActivity.push(a); });
@@ -367,11 +405,12 @@ function pvDedupe() {
   const isImp = r => !!r.pmKey && !r.pmMerged, dOf = r => isImp(r) ? (r.planDate || pvWebDate(r)) : pvWebDate(r);
   const score = r => (isImp(r) ? 0 : 1000) + (ppmStatusOf(r) === 'เสร็จแล้ว' ? 100 : 0) + (r.subs || []).filter(s => s.actual).length;
   const fill = (to, from) => (to.subs || []).forEach(s => { if (s.actual) return; const o = (from.subs || []).find(z => z.desc === s.desc && z.act === s.act); if (o && o.actual) s.actual = o.actual; });
+  const pmSheet = r => String(r.pmKey).split("|")[1];   // รอบต่างกันใน Sheet เดียวกันของไฟล์ = คนละรอบจริง ไม่รวม (v1.24)
   const gone = new Set();
   (ppmRecords || []).filter(isImp).forEach(x => {
     if (gone.has(x.pid)) return; const dx = dOf(x); if (!dx) return;
     const win = x.type === 'AN' ? 120 : 60;
-    const best = ppmRecords.filter(r => r !== x && isImp(r) && !gone.has(r.pid) && r.plant === x.plant && pvNorm(r.type) === pvNorm(x.type)
+    const best = ppmRecords.filter(r => r !== x && isImp(r) && !gone.has(r.pid) && r.plant === x.plant && pmSheet(r) !== pmSheet(x) && pvNorm(r.type) === pvNorm(x.type)
         && (x.type !== 'AN' || pvCanonEq(pvCanon(r.activity), pvCanon(x.activity))) && dOf(r) && pvDayDiff(dOf(r), dx) <= win)
       .sort((a, b) => score(b) - score(a) || pvDayDiff(dOf(a), dx) - pvDayDiff(dOf(b), dx))[0];
     if (!best) return;
@@ -404,8 +443,10 @@ function pvSvc(all) {
   const of = new Map(), grp = {}, td = today();
   all.filter(r => r.pmKey).forEach(r => { const k = r.type === 'QPM' ? 'QPM' : r.type + '|' + pvNorm(r.activity); (grp[k] = grp[k] || []).push(r); });
   Object.values(grp).forEach(list => {
-    const per = PV_PERY[pvPer((list.find(r => PV_PERY[pvPer(r.freq)]) || {}).freq)] || (list[0].type === 'AN' ? 1 : 0); if (!per) return;
-    list.sort((a, b) => pvDt(a).localeCompare(pvDt(b))).forEach((r, i) => of.set(r.pid, Math.floor(i / per) + 1));
+    // จำนวนงานต่อปี = จำนวนงานทั้งหมด ÷ จำนวน Sheet (ปัดเศษ) • งานที่เหลือเศษอยู่ในปีสุดท้าย ไม่เกินจำนวน Sheet
+    const S = Math.max(0, ...list.map(r => +r.svcYear || 0)), mode = S ? Math.max(1, Math.round(list.length / S)) : 0;
+    const per = mode || PV_PERY[pvPer((list.find(r => PV_PERY[pvPer(r.freq)]) || {}).freq)] || (list[0].type === 'AN' ? 1 : 0); if (!per) return;
+    list.sort((a, b) => pvDt(a).localeCompare(pvDt(b))).forEach((r, i) => of.set(r.pid, S ? Math.min(S, Math.floor(i / per) + 1) : Math.floor(i / per) + 1));
   });
   const st = {}; all.forEach(r => { const s = of.get(r.pid); if (s && (!st[s] || pvDt(r) < st[s])) st[s] = pvDt(r); });
   const keys = Object.keys(st).map(Number).sort((a, b) => a - b);
@@ -428,7 +469,7 @@ function pvSheetYear() {
 }
 // ไฟล์ไม่ได้ระบายช่องแผนของรายการปีละครั้งใน Sheet นี้ แต่ Sheet อื่นมี → ใช้สัปดาห์เดียวกับ Sheet ที่ใกล้ที่สุด (ปีก่อนก่อน)
 function pvRefPlan(sh, it) {
-  if (PV_PER[pvPer(it.per)] !== 'AN' || !pvImp) return null;
+  if (pvPerType(it.per) !== 'AN' || !pvImp) return null;
   const others = pvImp.sheets.filter(s => s !== sh).sort((a, b) => Math.abs(a.year - sh.year) - Math.abs(b.year - sh.year) || a.year - b.year);
   for (const s of others) { const o = s.items.find(x => x.sec === it.sec && x.desc === it.desc && x.plan.length); if (o) return [o.plan[0]]; }
   return null;
@@ -439,4 +480,20 @@ const pvCol = (sh, i) => (sh.cols && sh.cols[i]) || { y: sh.year, m: Math.floor(
 function pvRange(sh) {
   const a = pvCol(sh, 0), b = pvCol(sh, 47), f = c => `${PPM_MN[c.m]} ${c.y}`;
   return a.y === b.y && a.m === 1 && b.m === 12 ? String(a.y) : `${f(a)} – ${f(b)}`;
+}
+
+// ความถี่ในไฟล์ (v1.24): รองรับหลายแบบ เช่น "3 times a year", "Every 3 month", "Every 6 months", "Twice a year", "Quarterly", "Annually"
+// รายวัน/สัปดาห์/เดือน → ไม่นำเข้า • 2–6 ครั้งต่อปี หรือทุก 2–6 เดือน → QPM • ปีละครั้ง / ทุก 12 เดือน → AN
+function pvPerType(per) {
+  const s = pvPer(per); if (!s) return '';
+  if (PV_PER[s]) return PV_PER[s];
+  if (/daily|day|week/.test(s)) return 'skip';
+  let m = s.match(/every\s*(\d+)\s*(month|mth|m\b)/); if (m) { const n = +m[1]; return n <= 1 ? 'skip' : n >= 12 ? 'AN' : 'QPM'; }
+  if (/every\s*(year|12)/.test(s) || /\d+\s*years?/.test(s)) return 'AN';   // ทุก 2 ปี ฯลฯ → AN (ทำเฉพาะปีที่ระบายช่องแผน)
+  if (/three|four\s*times/.test(s)) return 'QPM';
+  m = s.match(/(\d+)\s*(times?|ครั้ง)/); if (m) { const n = +m[1]; return n <= 1 ? 'AN' : n > 6 ? 'skip' : 'QPM'; }
+  if (/twice|semi|half|bi-?annual|quarter/.test(s)) return 'QPM';
+  if (/annual|yearly|once a year|ปีละ/.test(s)) return 'AN';
+  if (/month/.test(s)) return 'skip';
+  return '';
 }
