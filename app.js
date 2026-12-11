@@ -618,12 +618,61 @@ function pjOptLabel(name) { const c = pjCodes(name); return c.length ? c.join(' 
 // <select> เดิมยังเก็บค่า (ชื่อโครงการ) และยิง onchange • ชื่อที่เลือกเก็บใน select.dataset.as = 'ref' | 'code' | 'name' แล้วบันทึกเป็น projectAs
 // ── ชื่อโครงการให้ตรงกับ Project list OM: RYOBI / Ryobi / 2024OM-RYOBI → ชื่อโครงการเดียวกัน (แสดงเป็น Project code / Ref.code ตามแท็บ) ──
 const pjKey = s => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+// v1.25: จับคู่ชื่อแบบยืดหยุ่น — ตัดหมายเหตุท้ายชื่อ เช่น "(เลื่อนไปเดือน Jul)", "AN1/5" • เทียบโดยไม่สนช่องว่าง/ขีด/ตัวพิมพ์
+// กับชื่อโครงการ, ชื่อย่อ (ตัด "O&M Services-" และ "(xxx kW)"), Project code (ตัด 2024OM-), Ref.code, ชื่อ ERP • ชื่อสั้นที่ขึ้นต้นตรงกับโครงการเดียว (≥ 4 ตัว)
+// • ชื่อที่จับคู่เองไม่ได้ → ผู้ใช้เลือกใน 🔗 จับคู่ชื่อโครงการ (เก็บใน options.pjAlias)
+const pjNk = s => String(s || '').toLowerCase().replace(/[^a-z0-9ก-๙]/g, '');
+const pjShort = n => String(n || '').replace(/^.*?o&m\s*services?\s*(\(?renew\)?)?\s*-?\s*/i, '').replace(/\([^)]*?(kw|kwp|kwdc)[^)]*\)/ig, '').replace(/-?\s*mdg.*$/i, '');
+function pjSplitNote(raw) {
+  const notes = []; let t = String(raw || '');
+  t = t.replace(/\s*\(([^)]*)\)\s*/g, (m, x) => { if (x.trim()) notes.push(x.trim()); return ' '; });
+  t = t.replace(/\s+(AN|QPM|PM)\s*\d+\s*\/\s*\d+\s*$/i, m => { notes.push(m.trim()); return ''; });
+  t = t.replace(/\s+[ก-๙].*$/, m => { notes.push(m.trim()); return ''; });
+  return { t: t.replace(/\s+/g, ' ').trim(), note: notes.join(' ') };
+}
+let pjIdx = null, pjIdxOf = null, pjIdxN = -1;
 function pjCanon(name) {
   const n = pjKey(name); if (!n) return name;
   const list = pjRecords || [];
   if (list.some(p => p.name === name)) return name;
   const hit = list.find(p => pjKey(p.name) === n) || list.find(p => [p.codeOm, p.refErp, p.nameErp].some(x => x && pjKey(x) === n));
-  return hit ? hit.name : name;
+  if (hit) return hit.name;
+  const k = pjNk(pjSplitNote(name).t); if (!k) return name;
+  const al = typeof options !== 'undefined' && options && options.pjAlias ? options.pjAlias[k] : null;
+  if (al && list.some(p => p.name === al)) return al;
+  if (pjIdxOf !== list || pjIdxN !== list.length) {
+    pjIdxOf = list; pjIdxN = list.length;
+    pjIdx = list.map(p => ({ name: p.name, keys: [p.name, pjShort(p.name), p.codeOm, String(p.codeOm || '').replace(/^\d*OM(RE)?-?/i, ''), p.refErp, p.nameErp].map(pjNk).filter(x => x.length > 1) }));
+  }
+  let h = pjIdx.filter(x => x.keys.includes(k)); if (h.length === 1) return h[0].name;
+  if (k.length >= 4) { h = pjIdx.filter(x => x.keys.some(y => y.startsWith(k))); if (h.length === 1) return h[0].name; }
+  return name;
+}
+// ชื่อโครงการในงานที่ยังไม่ตรงกับ Project list OM → [ชื่อ, จำนวนงาน]
+function pjUnmatched() {
+  const names = new Set((pjRecords || []).map(p => p.name)), cnt = {};
+  (ppmRecords || []).forEach(r => { if (r.plant && !names.has(r.plant)) cnt[r.plant] = (cnt[r.plant] || 0) + 1; });
+  (records || []).forEach(r => { if (r.project && !names.has(r.project)) cnt[r.project] = (cnt[r.project] || 0) + 1; });
+  return Object.entries(cnt).sort((a, b) => a[0].localeCompare(b[0], 'th'));
+}
+function pjMatchBadge() {
+  const n = typeof cpCanEdit === 'function' && cpCanEdit() ? pjUnmatched().length : 0;
+  document.querySelectorAll('.pj-mt').forEach(b => { b.style.display = n ? '' : 'none'; const s = b.querySelector('.pj-mt-n'); if (s) s.textContent = n; });
+}
+function pjMatchOpen() {
+  const list = pjUnmatched(), pj = (pjRecords || []).slice().sort((a, b) => pjOptLabel(a.name).localeCompare(pjOptLabel(b.name), 'th'));
+  const opts = '<option value="">— ยังไม่จับคู่ —</option>' + pj.map(p => `<option value="${esc(p.name)}">${esc(pjOptLabel(p.name))}${pjOptLabel(p.name) !== p.name ? ' — ' + esc(p.name) : ''}</option>`).join('');
+  $('pjm-rows').innerHTML = list.length ? list.map(([n, c]) => `<tr><td>${esc(n)}</td><td class="c">${c}</td><td><select class="filter-sel pjm-sel" data-n="${esc(n)}" style="width:100%">${opts}</select></td></tr>`).join('')
+    : '<tr><td colspan="3" class="empty">ชื่อโครงการทุกงานตรงกับ Project list OM แล้ว</td></tr>';
+  $('pjm-modal').classList.add('open');
+}
+function pjMatchSave() {
+  const sel = [...document.querySelectorAll('.pjm-sel')].filter(s => s.value);
+  $('pjm-modal').classList.remove('open'); if (!sel.length) return;
+  options.pjAlias = options.pjAlias || {};
+  sel.forEach(s => { const k = pjNk(pjSplitNote(s.dataset.n).t); if (k) options.pjAlias[k] = s.value; });
+  saveOpts();
+  dataUnify(); if (typeof planpmInit === 'function') planpmInit(); renderCur();
 }
 // ปรับข้อมูลเดิม: ชื่อโครงการเป็นชื่อเดียวกับ Project list OM และตัดชื่อซ้ำท้ายเลข Work Order — เฉพาะผู้มีสิทธิ์แก้ไข
 // ชื่อ Activity มาตรฐาน (v1.20): Cleaning → Inspection & Cleaning • IV Test → V-I Test • Thermo Scan → Thermography
@@ -636,21 +685,23 @@ function actCanon(a) {
 function dataUnify() {
   if (typeof cpCanEdit === 'function' && !cpCanEdit()) return;
   let nP = 0, nW = 0, nA = 0;
+  const moved = new Set();   // งานที่ชื่อโครงการเพิ่งถูกแก้ → รวมกับรอบแผนที่ตรงกัน (v1.25)
   (ppmRecords || []).forEach(r => {
-    const c = pjCanon(r.plant); if (c !== r.plant) { r.plant = c; nP++; }
+    const c = pjCanon(r.plant); if (c !== r.plant) { const { note } = pjSplitNote(r.plant); if (note && !String(r.remark || '').includes(note)) r.remark = [r.remark, note].filter(Boolean).join(' • '); r.plant = c; nP++; moved.add(r.pid); }
     const w = woDedupe(r.workOrder); if (w !== r.workOrder) { r.workOrder = w; nW++; }
     const a = actCanon(r.activity); if (a !== r.activity) { r.activity = a; nA++; }
     if (r.pmKey) { const k = String(r.pmKey).split('|'); if (k.length >= 5) { k[0] = r.plant; k[3] = actCanon(k[3]); const nk = k.join('|'); if (nk !== r.pmKey) { r.pmKey = nk; nA++; } } }
   });
+  const nM = typeof pvMergeWeb === 'function' ? pvMergeWeb(moved) : 0;
   const dd = typeof pvDedupe === 'function' ? pvDedupe() : { del: 0, rn: 0 };
   let rP = 0, rW = 0;
   (records || []).forEach(r => { const c = pjCanon(r.project); if (c !== r.project) { r.project = c; rP++; } const w = woDedupe(r.workOrder); if (w !== r.workOrder) { r.workOrder = w; rW++; } });
   let oC = false;
   ['project', 'ppmProject', 'ppmActivity'].forEach(k => { if (!Array.isArray(options[k])) return; const seen = new Set(), v = options[k].map(k === 'ppmActivity' ? actCanon : pjCanon).filter(x => { const l = String(x).toLowerCase(); if (!x || seen.has(l)) return false; seen.add(l); return true; }); if (v.length !== options[k].length || v.some((x, i) => x !== options[k][i])) { options[k] = v; oC = true; } });
-  if (nP || nW || nA || dd.del || dd.rn) ppmSaveStore();
+  if (nP || nW || nA || dd.del || dd.rn || nM) ppmSaveStore();
   if (rP || rW) save();
   if (oC) saveOpts();
-  const msg = [nP + rP && `ชื่อโครงการ ${nP + rP} งาน`, nW + rW && `ตัดชื่อซ้ำในเลข WO ${nW + rW} งาน`, nA && `ชื่อ Activity ${nA} งาน`, dd.del && `รวมงานซ้ำ ${dd.del} งาน`, dd.rn && `เรียง Round ใหม่ ${dd.rn} งาน`].filter(Boolean);
+  const msg = [nP + rP && `ชื่อโครงการ ${nP + rP} งาน`, nM && `รวมงานเดิมเข้ากับรอบแผน ${nM} งาน`, nW + rW && `ตัดชื่อซ้ำในเลข WO ${nW + rW} งาน`, nA && `ชื่อ Activity ${nA} งาน`, dd.del && `รวมงานซ้ำ ${dd.del} งาน`, dd.rn && `เรียง Round ใหม่ ${dd.rn} งาน`].filter(Boolean);
   if (msg.length) toast('ปรับข้อมูลให้ตรงกัน: ' + msg.join(' • '));
 }
 
@@ -1796,6 +1847,7 @@ function ppmRoundMap() {
 }
 const ppmMonthTxt = r => r.month ? `${r.month}/${r.year || ''}`.replace(/\/$/, '') : '-';
 function renderPlanPM() {
+  pjMatchBadge();
   if (typeof pvApplyMode === 'function' && pvApplyMode()) return;
   const rows = ppmFiltered();
   $('ppm-total').textContent  = rows.length;

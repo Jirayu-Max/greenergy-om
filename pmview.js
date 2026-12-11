@@ -399,6 +399,29 @@ function pvApplyImport() {
   toast(`นำเข้า PM Plan แล้ว: ใหม่ ${nNew} • รวมกับงานในเว็บ ${nMg} • อัปเดต ${nUpd}${nDel ? ` • ลบงานซ้ำ/ไม่มีในไฟล์ ${nDel}` : ''}`);
 }
 
+// รวมงานเดิมของเว็บที่ชื่อโครงการเพิ่งถูกแก้ (v1.25) เข้ากับรอบแผนที่นำเข้าไว้ — กติกาเดียวกับตอนนำเข้า:
+// โครงการ + ประเภทเดียวกัน (AN: Activity เดียวกัน) • วันที่ห่างกันไม่เกิน 75 วัน (QPM) / 120 วัน (AN) เลือกรอบที่ใกล้ที่สุด
+// งานเดิมคงวันที่ / WO / สถานะของเว็บ แล้วรับงานย่อยและปีบริการจากรอบแผน • รอบแผนที่ถูกรวมถูกลบ (ไม่ให้ซ้ำ)
+function pvMergeWeb(pids) {
+  if (!pids || !pids.size) return 0;
+  let n = 0; const drop = new Set();
+  (ppmRecords || []).filter(r => pids.has(r.pid) && !r.pmKey).forEach(w => {
+    const dw = pvWebDate(w); if (!dw) return;
+    const win = w.type === 'AN' ? 120 : 75;
+    const c = ppmRecords.filter(i => i.pmKey && !i.pmMerged && !drop.has(i.pid) && i.plant === w.plant && pvNorm(i.type) === pvNorm(w.type)
+        && (w.type !== 'AN' || pvCanonEq(pvCanon(i.activity), pvCanon(w.activity))))
+      .map(i => ({ i, d: pvDayDiff(i.planDate || pvWebDate(i), dw) })).filter(x => x.d <= win).sort((a, b) => a.d - b.d)[0];
+    if (!c) return;
+    const g = c.i, subs = (g.subs || []).map(s => ({ ...s })), fin = ppmStatusOf(w) === 'เสร็จแล้ว' ? (w.end || w.start) : '';
+    if (fin) subs.forEach(s => { if (!s.actual) s.actual = fin; });
+    ['pmKey', 'pmGuess', 'planDate', 'planEnd', 'planWeek', 'svcYear', 'freq', 'xlActual'].forEach(k => { if (g[k] != null) w[k] = g[k]; });
+    Object.assign(w, { subs, activity: g.activity, src: 'pmplan', pmMerged: true, webDates: true });
+    drop.add(g.pid); n++;
+  });
+  if (drop.size) ppmRecords = ppmRecords.filter(r => !drop.has(r.pid));
+  return n;
+}
+
 // รวมงานซ้ำ (v1.21): เฉพาะงานที่นำเข้าจาก PM Plan ที่ซ้ำกันเอง (โครงการ + ประเภทเดียวกัน • AN: Activity เดียวกัน • วันที่ใกล้กัน)
 // งานที่เพิ่มเองในเว็บไม่ถูกรวมอัตโนมัติ (จะรวมกับแผนเฉพาะตอนกดนำเข้า PM Plan) • จากนั้นเรียง Round ใหม่ทุกโครงการ
 function pvDedupe() {
