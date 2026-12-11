@@ -64,6 +64,10 @@ body {
 /* ── Tabs ── */
 .tabs {
   background: var(--primary-dk);
+  position: sticky;            /* v1.26: แถบเมนูค้างอยู่ใต้หัวเว็บเวลาเลื่อนหน้า */
+  top: 56px;
+  z-index: 199;
+  box-shadow: 0 2px 6px rgba(0,0,0,.18);
   display: flex;
   overflow-x: auto;
   scrollbar-width: none;
@@ -1207,6 +1211,7 @@ html[data-view="tablet"] .cal-cell { min-height: 92px; }
 /* ── มือถือ ── */
 html[data-view="phone"] body { font-size: 13px; }
 html[data-view="phone"] .header { padding: 0 10px; height: 52px; gap: 6px; }
+html[data-view="phone"] .tabs { top: 52px; }
 html[data-view="phone"] .header-logo-img { height: 28px; }
 html[data-view="phone"] .header-title { font-size: 14px; }
 html[data-view="phone"] .header-sub, html[data-view="phone"] .hb-txt { display: none; }

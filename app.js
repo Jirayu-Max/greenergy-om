@@ -1625,7 +1625,7 @@ function delHoliday(date) {
 
 // ── Plan PM & AN (CRUD) ───────────────────────────────────────
 let ppmRecords=[], ppmNextId=1, ppmEditId=null;
-let ppmSrch='', ppmYear='', ppmMonth='', ppmType='', ppmOwner='', ppmStatus='', ppmActivity='';
+let ppmProj='', ppmSrch='', ppmYear='', ppmMonth='', ppmType='', ppmOwner='', ppmStatus='', ppmActivity='';
 let ppmChart=null, ppmBudgetChart=null;
 const PPMKEY = 'greenergy_planpm_v1';
 const PPM_MN = ['','ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
@@ -1655,6 +1655,8 @@ function planpmInit() {
   $('ppm-fmonth').innerHTML = '<option value="">ทุกเดือน</option>' + Array.from({length:12},(_,i)=>`<option value="${i+1}">${i+1}. ${PPM_MN[i+1]}</option>`).join('');
   $('ppm-ftype').innerHTML  = '<option value="">ทุกประเภท</option>' + types.map(t=>`<option>${esc(t)}</option>`).join('');
   $('ppm-fowner').innerHTML = '<option value="">ทุก Owner</option>' + owners.map(o=>`<option>${esc(o)}</option>`).join('');
+  { const ps = uniq(ppmRecords.map(r=>r.plant)).filter(Boolean).sort((a,b)=>pmProj(a).localeCompare(pmProj(b),'th')); if (ppmProj && !ps.includes(ppmProj)) ppmProj = '';   // ตัวกรอง Project (v1.26) — แสดงเป็น Project code
+    $('ppm-fproject').innerHTML = '<option value="">ทุก Project</option>' + ps.map(p=>`<option value="${esc(p)}"${p===ppmProj?' selected':''} title="${esc(p)}">${esc(pmProj(p))}</option>`).join(''); }
   $('ppm-factivity').innerHTML = '<option value="">ทุก Activity</option>' + acts.map(a=>`<option>${esc(a)}</option>`).join('');
   // seed managed option lists for the form (persisted in options)
   if (!Array.isArray(options.ppmProject))  options.ppmProject  = [];
@@ -1823,6 +1825,7 @@ function ppmFiltered() {
     if (ppmMonth    && r.month !== +ppmMonth) return false;
     if (ppmType     && r.type  !== ppmType)   return false;
     if (ppmOwner    && r.owner !== ppmOwner)  return false;
+    if (ppmProj     && r.plant !== ppmProj)   return false;
     if (ppmActivity && r.activity !== ppmActivity) return false;
     if (ppmStatus)  { const sv = ppmStatusOf(r), st = sv==='เลื่อน'?'postponed':sv==='เสร็จแล้ว'?'done':sv==='กำลังดำเนินการ'?'inprog':'pending'; if (st !== ppmStatus) return false; }
     return true;
@@ -2074,6 +2077,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('ppm-ftype').addEventListener('change', e => { ppmType=e.target.value;   renderPlanPM(); });
   $('ppm-factivity').addEventListener('change',e => { ppmActivity=e.target.value; renderPlanPM(); });
   $('ppm-fowner').addEventListener('change',e => { ppmOwner=e.target.value;  renderPlanPM(); });
+  $('ppm-fproject').addEventListener('change',e => { ppmProj=e.target.value; renderPlanPM(); });
   $('ppm-fstatus').addEventListener('change',e => { ppmStatus=e.target.value; renderPlanPM(); });
   $('pj-fstatus').addEventListener('change',e => { pStatus=e.target.value; renderProjects(); });
   $('pj-fomexp').addEventListener('change', e => { pOmexp=e.target.value;  renderProjects(); });
