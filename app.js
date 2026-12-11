@@ -1655,8 +1655,7 @@ function planpmInit() {
   $('ppm-fmonth').innerHTML = '<option value="">ทุกเดือน</option>' + Array.from({length:12},(_,i)=>`<option value="${i+1}">${i+1}. ${PPM_MN[i+1]}</option>`).join('');
   $('ppm-ftype').innerHTML  = '<option value="">ทุกประเภท</option>' + types.map(t=>`<option>${esc(t)}</option>`).join('');
   $('ppm-fowner').innerHTML = '<option value="">ทุก Owner</option>' + owners.map(o=>`<option>${esc(o)}</option>`).join('');
-  { const ps = uniq(ppmRecords.map(r=>r.plant)).filter(Boolean).sort((a,b)=>pmProj(a).localeCompare(pmProj(b),'th')); if (ppmProj && !ps.includes(ppmProj)) ppmProj = '';   // ตัวกรอง Project (v1.26) — แสดงเป็น Project code
-    $('ppm-fproject').innerHTML = '<option value="">ทุก Project</option>' + ps.map(p=>`<option value="${esc(p)}"${p===ppmProj?' selected':''} title="${esc(p)}">${esc(pmProj(p))}</option>`).join(''); }
+  ppmProjOpts();
   $('ppm-factivity').innerHTML = '<option value="">ทุก Activity</option>' + acts.map(a=>`<option>${esc(a)}</option>`).join('');
   // seed managed option lists for the form (persisted in options)
   if (!Array.isArray(options.ppmProject))  options.ppmProject  = [];
@@ -1667,6 +1666,12 @@ function planpmInit() {
   if (!Array.isArray(options.ppmOperator)) options.ppmOperator = uniq([...(options.operator||[]), ...ppmRecords.flatMap(opsOf)]).sort();
   if (!Array.isArray(options.ppmTeam))     options.ppmTeam     = uniq(ppmRecords.map(r=>r.team)).sort();
   saveOpts();
+}
+// ตัวกรอง Project (v1.26) — แสดงเป็น Project code • เลือก Owner แล้วเหลือเฉพาะโครงการของ Owner นั้น (v1.27)
+function ppmProjOpts() {
+  const ps = uniq(ppmRecords.filter(r => !ppmOwner || r.owner === ppmOwner).map(r => r.plant)).filter(Boolean).sort((a, b) => pmProj(a).localeCompare(pmProj(b), 'th'));
+  if (ppmProj && !ps.includes(ppmProj)) ppmProj = '';
+  $('ppm-fproject').innerHTML = '<option value="">ทุก Project</option>' + ps.map(p => `<option value="${esc(p)}"${p === ppmProj ? ' selected' : ''} title="${esc(p)}">${esc(pmProj(p))}</option>`).join('');
 }
 function fillPpmOwner(cur) {
   const list = uniq([...(options.ppmOwner||[]), ...(pjRecords||[]).map(p=>p.owner), ...ppmRecords.map(r=>r.owner)]).sort();
@@ -2076,7 +2081,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('ppm-fmonth').addEventListener('change',e => { ppmMonth=e.target.value;  renderPlanPM(); });
   $('ppm-ftype').addEventListener('change', e => { ppmType=e.target.value;   renderPlanPM(); });
   $('ppm-factivity').addEventListener('change',e => { ppmActivity=e.target.value; renderPlanPM(); });
-  $('ppm-fowner').addEventListener('change',e => { ppmOwner=e.target.value;  renderPlanPM(); });
+  $('ppm-fowner').addEventListener('change',e => { ppmOwner=e.target.value; ppmProjOpts(); renderPlanPM(); });
   $('ppm-fproject').addEventListener('change',e => { ppmProj=e.target.value; renderPlanPM(); });
   $('ppm-fstatus').addEventListener('change',e => { ppmStatus=e.target.value; renderPlanPM(); });
   $('pj-fstatus').addEventListener('change',e => { pStatus=e.target.value; renderProjects(); });
