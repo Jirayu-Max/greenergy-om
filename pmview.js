@@ -222,18 +222,18 @@ function pvLabel(it, type) {
   if (/visual/i.test(it.act)) return 'Visual Inspect';
   return actCanon(it.act) || it.sec || it.desc;
 }
-// แบบฟอร์มที่มีหัวข้อ AC Distribution System (CB test) + Inverter (v1.30) — เช่นไฟล์ของกลุ่ม AMEC / SKT-A
-// QPM: Thermo Scan → Thermography • Water distribution → Water System • ที่เหลือ → Inspection & Cleaning (คนละงาน เลขรอบเดียวกัน)
-// AN: หัวข้อ AC Distribution System + Inverter (งาน PM) → Low voltage (งานย่อยแยกตามหัวข้อ) • Low voltage and Communication → งานของตัวเอง
-//     Measurement แต่ละรายการ → งานของตัวเอง (V-I Test, Insulation Cable DC, AC Distribution System, Inverter, Grounding Resistance)
+// แบบฟอร์มที่มีหัวข้อ AC Distribution System (CB test) + Inverter (v1.30 • v1.32: นำเข้าเฉพาะ 3 งานหลัก) — เช่นไฟล์ของกลุ่ม AMEC / SKT-A / SCAL
+// QPM Inspection & Cleaning = Visual Inspect + Cleaning (รวม Walk-way) • QPM Thermography = Thermo Scan (รวม Low Voltage Panel) — คนละงาน เลขรอบเดียวกัน
+// AN Low voltage = หัวข้อ AC Distribution System + Inverter (งาน PM) งานย่อยแยกตามหัวข้อ
+// รายการอื่น (Water distribution, Measurement, Low voltage and Communication) ไม่นำเข้า — แสดงในหน้าต่างนำเข้า
 const pvIsBg = sh => sh.items.some(it => /^ac distribution system$/i.test(it.sec.trim()) && /cb\b.*resistance/i.test(it.desc));
 function pvLabelBg(it, type) {
-  if (type === 'QPM') return /thermo/i.test(it.act) ? 'Thermography' : /water/i.test(it.sec) ? 'Water System' : 'Inspection & Cleaning';
-  if (/measure/i.test(it.sec) || /measure/i.test(it.act)) { const m = PV_MEAS.find(([re]) => re.test(it.desc)); return m ? m[1] : it.desc; }
+  if (type === 'QPM') { if (/thermo/i.test(it.act)) return 'Thermography'; if (/visual|clean/i.test(it.act) && !/water/i.test(it.sec)) return 'Inspection & Cleaning'; return null; }
+  if (/measure/i.test(it.sec) || /measure/i.test(it.act)) return null;
   if (/^(ac distribution system|inverter)$/i.test(it.sec.trim())) return 'Low voltage';
-  if (/communic/i.test(it.sec)) return 'Low voltage & Communication';
-  return pvLabel(it, type);
+  return null;
 }
+const pvBgSkipped = sh => uniq(sh.items.filter(it => { const t = pvPerType(it.per); return t && t !== 'skip' && !pvLabelBg(it, t); }).map(it => it.desc));
 // แปลง 1 ชีตเป็นงาน (ยังไม่บันทึก)
 function pvBuild(sh, svcYear, project) {
   const G = {}, mv = [];
@@ -241,6 +241,7 @@ function pvBuild(sh, svcYear, project) {
   sh.items.forEach(it => {
     const type = pvPerType(it.per); if (!type || type === 'skip') return;
     const M = pvMatch(it), label = bg ? pvLabelBg(it, type) : pvLabel(it, type), ref = it.plan.length ? null : pvRefPlan(sh, it);
+    if (!label) return;                              // v1.32: แบบฟอร์ม 3 งานหลัก — รายการอื่นไม่นำเข้า
     (ref || it.plan).forEach(i => {
       const sub = { desc: it.desc, act: bg && label === 'Low voltage' ? it.sec.trim() : it.act, actual: M[i] || '' }; if (ref) sub.guess = true;
       const rule = !bg && type === 'AN' && PV_MOVE.find(x => x.test(it)); if (rule) { mv.push({ i, sub, rule }); return; }
@@ -348,7 +349,7 @@ function pvImpRows() {
     const nU = pl.filter(x => x.act === 'upd').length, mg = pl.filter(x => x.act === 'merge'), nN = pl.filter(x => x.act === 'new').length;
     const skip = uniq(sh.items.filter(it => { const t = pvPerType(it.per); return !t || t === 'skip'; }).map(it => it.per || '-'));
     return `<div class="pv-imp-row"><label><input type="checkbox" class="pv-imp-ck" data-i="${i}" checked> <b>ปีที่ ${i + 1} · ${pvRange(sh)}</b> <small>(${esc(sh.sheet)})</small>${sh.shifted ? ' <small class="pv-warn">⚠️ วันที่ในชีตนี้ซ้ำกับปีก่อน → ใช้เป็นปีถัดไป</small>' : ''} — ${pl.length} Work order (QPM ${q} • AN ${an}) • เสร็จตามไฟล์ ${dn}</label>`
-      + `<div class="pv-imp-acts">${nN ? `<span class="pv-chip new">➕ ใหม่ ${nN}</span>` : ''}${mg.length ? `<span class="pv-chip mg">🔗 ตรงกับงานในเว็บ ${mg.length} → รวม ใช้วันที่ตามเว็บ</span>` : ''}${nU ? `<span class="pv-chip up">↻ อัปเดตงานที่นำเข้าไว้ ${nU}</span>` : ''}${pl.some(x => x.g.guess) ? ` <span class="pv-warn">≈ เติมแผนที่ไฟล์ไม่ได้ระบาย: ${esc(uniq(pl.filter(x => x.g.guess).map(x => x.g.label)).join(', '))}</span>` : ''}${skip.length ? ` <span class="pv-note">ไม่นำเข้า: ${esc(skip.join(', '))}</span>` : ''}</div>`
+      + `<div class="pv-imp-acts">${nN ? `<span class="pv-chip new">➕ ใหม่ ${nN}</span>` : ''}${mg.length ? `<span class="pv-chip mg">🔗 ตรงกับงานในเว็บ ${mg.length} → รวม ใช้วันที่ตามเว็บ</span>` : ''}${nU ? `<span class="pv-chip up">↻ อัปเดตงานที่นำเข้าไว้ ${nU}</span>` : ''}${pl.some(x => x.g.guess) ? ` <span class="pv-warn">≈ เติมแผนที่ไฟล์ไม่ได้ระบาย: ${esc(uniq(pl.filter(x => x.g.guess).map(x => x.g.label)).join(', '))}</span>` : ''}${skip.length ? ` <span class="pv-note">ไม่นำเข้า: ${esc(skip.join(', '))}</span>` : ''}${pvIsBg(sh) && pvBgSkipped(sh).length ? ` <span class="pv-note">แบบฟอร์ม 3 งานหลัก — ไม่นำเข้า: ${esc(pvBgSkipped(sh).join(', '))}</span>` : ''}</div>`
       + (mg.length ? `<details class="pv-mg"><summary>ดูงานที่จับคู่ (${mg.length})</summary>${mg.map(x => `<div>${woCell(x.r.workOrder)} ${esc(x.r.type)} · ${esc(x.r.activity || '-')} · เว็บ: <b>${esc(x.r.start || PPM_MN[x.r.month] + ' ' + x.r.year)}</b>${x.r.end && x.r.end !== x.r.start ? '–' + esc(x.r.end) : ''} (${esc(ppmStatusOf(x.r))}) ↔ ไฟล์: ${esc(x.g.label)} แผน ${esc(x.g.wk.a)}${x.drop ? ' <span class="pv-warn">• รวมงานที่นำเข้าซ้ำไว้ก่อนหน้า</span>' : ''}</div>`).join('')}</details>` : '')
       + '</div>';
   }).join('');
