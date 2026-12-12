@@ -659,6 +659,27 @@ function pjMatchBadge() {
   const n = typeof cpCanEdit === 'function' && cpCanEdit() ? pjUnmatched().length : 0;
   document.querySelectorAll('.pj-mt').forEach(b => { b.style.display = n ? '' : 'none'; const s = b.querySelector('.pj-mt-n'); if (s) s.textContent = n; });
 }
+// เปลี่ยนชื่อ Owner (v1.28) — เก็บใน options.ownerAlias (ข้อมูลในระบบ ไม่อยู่ในโค้ด) • ชื่อที่มีชื่อบริษัทชุดเดียวกัน (ลำดับ/เครื่องหมายต่างกัน) ถือเป็น Owner เดียวกัน
+function ownerNk(s) { return String(s ?? '').split(/[\/,&+]|\band\b/i).map(x => x.toUpperCase().replace(/[^A-Z0-9฀-๿]/g, '')).filter(Boolean).sort().join('|'); }
+function ownerCanon(o) { if (!o) return o; const a = (options.ownerAlias || {})[ownerNk(o)]; return a || o; }
+function ownerAll() { return uniq([...(options.owner || []), ...(options.pjOwner || []), ...(options.ppmOwner || []), ...(records || []).map(r => r.owner), ...(pjRecords || []).map(p => p.owner), ...(ppmRecords || []).map(r => r.owner)]).filter(Boolean).sort((a, b) => a.localeCompare(b, 'th')); }
+function ownerRenOpen() {
+  const cnt = o => (records || []).filter(r => r.owner === o).length + (pjRecords || []).filter(p => p.owner === o).length + (ppmRecords || []).filter(r => r.owner === o).length;
+  const all = ownerAll();
+  $('own-from').innerHTML = '<option value="">— เลือก Owner —</option>' + all.map(o => `<option value="${esc(o)}">${esc(o)} (${cnt(o)})</option>`).join('');
+  $('own-list').innerHTML = all.map(o => `<option value="${esc(o)}">`).join('');
+  $('own-to').value = ''; $('own-modal').classList.add('open');
+}
+function ownerRenSave() {
+  const from = $('own-from').value, to = $('own-to').value.replace(/\s+/g, ' ').trim();
+  if (!from || !to) { toast('เลือก Owner และพิมพ์ชื่อใหม่'); return; }
+  $('own-modal').classList.remove('open'); if (from === to) return;
+  options.ownerAlias = options.ownerAlias || {};
+  Object.keys(options.ownerAlias).forEach(k => { if (options.ownerAlias[k] === from) options.ownerAlias[k] = to; });
+  options.ownerAlias[ownerNk(from)] = to; options.ownerAlias[ownerNk(to)] = to;
+  saveOpts();
+  dataUnify(); if (typeof planpmInit === 'function') planpmInit(); renderCur();
+}
 function pjMatchOpen() {
   const list = pjUnmatched(), pj = (pjRecords || []).slice().sort((a, b) => pjOptLabel(a.name).localeCompare(pjOptLabel(b.name), 'th'));
   const opts = '<option value="">— ยังไม่จับคู่ —</option>' + pj.map(p => `<option value="${esc(p.name)}">${esc(pjOptLabel(p.name))}${pjOptLabel(p.name) !== p.name ? ' — ' + esc(p.name) : ''}</option>`).join('');
@@ -698,10 +719,16 @@ function dataUnify() {
   (records || []).forEach(r => { const c = pjCanon(r.project); if (c !== r.project) { r.project = c; rP++; } const w = woDedupe(r.workOrder); if (w !== r.workOrder) { r.workOrder = w; rW++; } });
   let oC = false;
   ['project', 'ppmProject', 'ppmActivity'].forEach(k => { if (!Array.isArray(options[k])) return; const seen = new Set(), v = options[k].map(k === 'ppmActivity' ? actCanon : pjCanon).filter(x => { const l = String(x).toLowerCase(); if (!x || seen.has(l)) return false; seen.add(l); return true; }); if (v.length !== options[k].length || v.some((x, i) => x !== options[k][i])) { options[k] = v; oC = true; } });
-  if (nP || nW || nA || dd.del || dd.rn || nM) ppmSaveStore();
-  if (rP || rW) save();
+  let nO = 0, pO = 0, cO = 0;   // Owner (v1.28)
+  (ppmRecords || []).forEach(r => { const o = ownerCanon(r.owner); if (o !== r.owner) { r.owner = o; nO++; } });
+  (pjRecords || []).forEach(p => { const o = ownerCanon(p.owner); if (o !== p.owner) { p.owner = o; pO++; } });
+  (records || []).forEach(r => { const o = ownerCanon(r.owner); if (o !== r.owner) { r.owner = o; cO++; } });
+  ['owner', 'pjOwner', 'ppmOwner'].forEach(k => { if (!Array.isArray(options[k])) return; const v = uniq(options[k].map(ownerCanon)); if (v.length !== options[k].length || v.some((x, i) => x !== options[k][i])) { options[k] = v; oC = true; } });
+  if (pO) pjSave();
+  if (nP || nW || nA || dd.del || dd.rn || nM || nO) ppmSaveStore();
+  if (rP || rW || cO) save();
   if (oC) saveOpts();
-  const msg = [nP + rP && `ชื่อโครงการ ${nP + rP} งาน`, nM && `รวมงานเดิมเข้ากับรอบแผน ${nM} งาน`, nW + rW && `ตัดชื่อซ้ำในเลข WO ${nW + rW} งาน`, nA && `ชื่อ Activity ${nA} งาน`, dd.del && `รวมงานซ้ำ ${dd.del} งาน`, dd.rn && `เรียง Round ใหม่ ${dd.rn} งาน`].filter(Boolean);
+  const msg = [nO + pO + cO && `Owner ${nO + pO + cO} รายการ`, nP + rP && `ชื่อโครงการ ${nP + rP} งาน`, nM && `รวมงานเดิมเข้ากับรอบแผน ${nM} งาน`, nW + rW && `ตัดชื่อซ้ำในเลข WO ${nW + rW} งาน`, nA && `ชื่อ Activity ${nA} งาน`, dd.del && `รวมงานซ้ำ ${dd.del} งาน`, dd.rn && `เรียง Round ใหม่ ${dd.rn} งาน`].filter(Boolean);
   if (msg.length) toast('ปรับข้อมูลให้ตรงกัน: ' + msg.join(' • '));
 }
 
@@ -1775,18 +1802,19 @@ function ppmRowHtml(k) {
       ${g('Subcontractor', ppmOptRow(`pp-team-${k}`,'ppmTeam','Subcontractor'))}
       ${g('Operator <span class="lbl-hint">(ทำหลายคน — เพิ่มช่องได้)</span>', `<div class="ops-box" id="pp-ops-${k}"></div>`)}
     </div>
-    <div class="form-group full" style="margin-top:8px"><label>Remark (หมายเหตุ)</label><textarea id="pp-remark-${k}" rows="2" placeholder="หมายเหตุเพิ่มเติม..."></textarea></div>
   </div>`;
 }
 function ppmRenumber() {
   const ks = ppmRowIds();
   document.querySelectorAll('#pp-rows .ppm-row-n').forEach((e,i) => { e.textContent = `🛠️ งานที่ ${i+1}`; });
   const c = $('pp-row-count'); if (c) c.textContent = ks.length > 1 ? `(${ks.length} งาน)` : '';
+  document.querySelectorAll('#pp-remarks .pp-rm-l').forEach((e,i) => { e.textContent = `งานที่ ${i+1}`; e.style.display = ks.length > 1 ? '' : 'none'; });
   document.querySelectorAll('#pp-rows .btn-del-row').forEach(b => { b.style.visibility = ks.length > 1 ? 'visible' : 'hidden'; });
 }
 function ppmAddRow(rec) {
   const prev = ppmRowIds().slice(-1)[0], k = ++ppRowSeq, w = document.createElement('div');
   w.innerHTML = ppmRowHtml(k); $('pp-rows').appendChild(w.firstElementChild);
+  $('pp-remarks').insertAdjacentHTML('beforeend', `<div class="form-group full pp-rm" data-k="${k}"><label class="pp-rm-l">Remark (หมายเหตุ)</label><textarea id="pp-remark-${k}" rows="2" placeholder="หมายเหตุเพิ่มเติม..."></textarea></div>`);   // Remark อยู่ใต้กล่องงานย่อย (v1.28)
   const pv = id => prev ? $(`${id}-${prev}`).value : '';
   const d = rec ? null : {year: pv('pp-year') || ppmYear || 2026, month: pv('pp-month') || (new Date().getMonth()+1), type: pv('pp-type') || 'QPM', team: pv('pp-team'), ops: prev ? opsGet('pp-ops-' + prev) : []};
   fillPpmYearEl($('pp-year-' + k), rec ? rec.year : d.year);
@@ -1803,13 +1831,13 @@ function ppmAddRow(rec) {
     $('pp-progress-' + k).value = Math.round((rec.progress||0)*100); $('pp-remark-' + k).value = rec.remark || '';
   } else { $('pp-progress-' + k).value = 0; }
   ppmAutofillBOQ(k);
-  ppmRenumber();
+  ppmRenumber(); ppSubRender();
   if (!rec && prev) $('pp-rows').lastElementChild.scrollIntoView({behavior:'smooth', block:'nearest'});
   return k;
 }
 function ppmDelRow(k) {
   if (ppmRowIds().length <= 1) return;
-  const el = document.querySelector(`#pp-rows .ppm-row[data-k="${k}"]`); if (el) el.remove(); ppmRenumber();
+  const el = document.querySelector(`#pp-rows .ppm-row[data-k="${k}"]`); if (el) el.remove(); const rm = document.querySelector(`#pp-remarks .pp-rm[data-k="${k}"]`); if (rm) rm.remove(); ppmRenumber(); ppSubRender();
 }
 function buildPpmSelects(rec) {                  // เฉพาะส่วน Project (Owner → Project)
   $('pp-plant').dataset.as = (rec && rec.projectAs) || '';
@@ -1821,7 +1849,7 @@ function ppmProjectChange(el) {
   if (!p) return;
   ppmFillProjInfo(el.value, true);
   if (p.owner) { fillPpmOwner(p.owner); }
-  ppmAutofillAll();
+  ppmAutofillAll(); ppSubRender();
 }
 function ppmFiltered() {
   return ppmRecords.filter(r => {
@@ -1934,6 +1962,64 @@ function renderPlanPM() {
       scales:{x:{beginAtZero:true,grid:{color:'#f0ede8'},ticks:{font:{size:9}}},y:{grid:{display:false},ticks:{font:{size:10}}}} }
   });
 }
+// งานย่อยในฟอร์ม PM&AN (v1.28) — เพิ่ม / แก้ไข / ลบ งานย่อยของแต่ละ Activity • บันทึกแล้วใช้กับทุกรอบของ Project + ประเภท + Activity นั้น
+// (เก็บรายการที่แก้ใน options.subTpl — pvSubSync ใช้เป็นแม่แบบแทนรายการจากไฟล์)
+let ppSub = {};                                   // key `${plant}|${type}|${activity}` → { list:[{desc,act,o,actual,raw,x}], dirty }
+const ppSk = s => String(s.desc || '') + '\u0001' + String(s.act || '');
+function ppSubTpl(K) {
+  const t = (options.subTpl || {})[K]; if (Array.isArray(t)) return t.map(x => ({ ...x }));
+  const r = (ppmRecords || []).find(x => `${x.plant}|${x.type}|${x.activity}` === K && Array.isArray(x.subs) && x.subs.length);
+  return r ? r.subs.map(s => ({ desc: s.desc, act: s.act })) : [];
+}
+function ppSubKeys() {
+  const plant = $('pp-plant').value.trim(); if (!plant) return [];
+  return uniq(ppmRowIds().map(k => { const a = actCanon($('pp-activity-' + k).value); return a ? `${plant}|${$('pp-type-' + k).value.trim() || 'QPM'}|${a}` : ''; }).filter(Boolean));
+}
+function ppSubRender() {
+  const box = $('pp-subs'); if (!box) return;
+  const old = ppmEditId ? (ppmRecords || []).find(x => x.pid === ppmEditId) : null, keys = ppSubKeys();
+  keys.forEach(K => { if (ppSub[K]) return;
+    const cur = old && `${old.plant}|${old.type}|${old.activity}` === K && Array.isArray(old.subs) ? old.subs : null;
+    ppSub[K] = { dirty: false, list: (cur || ppSubTpl(K)).map(s => ({ desc: s.desc || '', act: s.act || '', o: ppSk(s), actual: cur ? String(s.actual || '') : '', raw: cur ? String(s.actual || '') : '', x: s })) }; });
+  const withAct = false;   // วันที่ทำจริงลงที่หน้ารายโครงการ (ไม่แสดงในฟอร์ม)
+  box.innerHTML = keys.length ? keys.map(K => {
+    const [, type, act] = K.split('|'), S = ppSub[K], kq = esc(JSON.stringify(K));
+    return `<div class="pp-sub-blk"><div class="pp-sub-h"><b>${esc(type)} • ${esc(act)}</b> <span class="lbl-hint">${S.list.length} รายการ${S.dirty ? ' • แก้ไขแล้ว (ใช้กับทุกรอบของ Activity นี้)' : ''}</span></div>
+      <table class="pp-sub-t"><thead><tr><th class="c">#</th><th>รายละเอียดงานย่อย</th><th>Activity</th>${withAct ? '<th>วันที่ทำจริง</th>' : ''}<th></th></tr></thead><tbody>`
+      + (S.list.length ? S.list.map((s, i) => `<tr><td class="c">${i + 1}</td>
+        <td><input value="${esc(s.desc)}" placeholder="เช่น ตรวจสอบสภาพแผง" oninput='ppSubSet(${kq},${i},"desc",this.value)'></td>
+        <td><input value="${esc(s.act)}" placeholder="เช่น Visual Inspect" oninput='ppSubSet(${kq},${i},"act",this.value)'></td>
+        ${withAct ? `<td><input type="date" value="${pvIso(s.actual) ? esc(s.actual) : ''}" title="${s.raw && !pvIso(s.raw) ? 'ค่าเดิม: ' + esc(s.raw) : ''}" onchange='ppSubSet(${kq},${i},"actual",this.value,1)'></td>` : ''}
+        <td class="c"><button type="button" class="pv-x" title="ลบงานย่อยนี้" onclick='ppSubDel(${kq},${i})'>✕</button></td></tr>`).join('')
+        : `<tr><td colspan="${withAct ? 5 : 4}" class="empty">ยังไม่มีงานย่อย — กด “＋ เพิ่มงานย่อย”</td></tr>`)
+      + `</tbody></table><button type="button" class="btn-add-jd" onclick='ppSubAdd(${kq})'>＋ เพิ่มงานย่อย</button></div>`;
+  }).join('') : '<div class="lbl-hint">เลือก Project และ Activity ก่อน จึงจะแสดงงานย่อย</div>';
+}
+function ppSubSet(K, i, f, v, re) { const S = ppSub[K]; if (!S || !S.list[i]) return; S.list[i][f] = v; if (f !== 'actual') S.dirty = true; else S.actTouched = true; if (re) ppSubRender(); }
+function ppSubAdd(K) { const S = ppSub[K]; if (!S) return; S.list.push({ desc: '', act: '', o: null, actual: '', raw: '' }); S.dirty = true; ppSubRender();
+  const t = [...document.querySelectorAll('#pp-subs .pp-sub-blk')][ppSubKeys().indexOf(K)]; const ins = t && t.querySelectorAll('tbody tr:last-child input'); if (ins && ins[0]) ins[0].focus(); }
+function ppSubDel(K, i) { const S = ppSub[K]; if (!S) return; S.list.splice(i, 1); S.dirty = true; ppSubRender(); }
+// บันทึก: แม่แบบที่แก้ → ทุกรอบของ Activity นั้น (เก็บวันที่ทำจริงเดิมไว้) • งานที่กำลังแก้ → วันที่ทำจริงจากฟอร์ม
+function ppSubApply(edited, k0) {
+  let n = 0;
+  Object.entries(ppSub).forEach(([K, S]) => {
+    const list = S.list.map(s => ({ ...s, desc: s.desc.trim(), act: s.act.trim() })).filter(s => s.desc || s.act);
+    if (S.dirty) {
+      options.subTpl = options.subTpl || {}; options.subTpl[K] = list.map(s => ({ desc: s.desc, act: s.act }));
+      (ppmRecords || []).filter(r => `${r.plant}|${r.type}|${r.activity}` === K).forEach(r => {
+        const cur = Array.isArray(r.subs) ? r.subs : [];
+        r.subs = list.map(s => { const o = cur.find(z => ppSk(z) === s.o) || cur.find(z => ppSk(z) === ppSk(s)); return { ...(o || {}), desc: s.desc, act: s.act, actual: o ? o.actual || '' : '' }; });
+        if (!r.pmKey) r.webDates = true; n++;
+      });
+    }
+    if (edited && `${edited.plant}|${edited.type}|${edited.activity}` === K && (S.dirty || S.actTouched || k0 !== K)) {
+      edited.subs = list.map(s => { const o = (edited.subs || []).find(z => ppSk(z) === ppSk(s)) || {}; return { ...o, desc: s.desc, act: s.act, actual: s.actual || (!pvIso(s.raw) ? s.raw : '') }; });
+      if (!edited.pmKey) edited.webDates = true;
+      if (S.actTouched) pvRecalc(edited);
+    }
+  });
+  return n;
+}
 function openAddPpm() {
   ppmEditId = null;
   $('ppm-title').textContent = '➕ เพิ่มงาน PM & AN';
@@ -1941,7 +2027,7 @@ function openAddPpm() {
   buildPpmSelects(null);
   ['pp-ptype','pp-region','pp-province'].forEach(id => { $(id).value = ''; });
   $('pp-unit').value = 'MW.';
-  $('pp-rows').innerHTML = ''; ppmAddRow(null);
+  ppSub = {}; $('pp-remarks').innerHTML = ''; $('pp-rows').innerHTML = ''; ppmAddRow(null);
   $('ppm-modal').classList.add('open');
 }
 function openEditPpm(pid) {
@@ -1953,7 +2039,7 @@ function openEditPpm(pid) {
   $('pp-cap').value = p.capacity; $('pp-unit').value = p.unit || 'MW.';
   $('pp-ptype').value = p.ptype||''; $('pp-region').value = p.region||''; $('pp-province').value = p.province||'';
   ppmFillProjInfo(p.plant, false);
-  $('pp-rows').innerHTML = ''; ppmAddRow(p);
+  ppSub = {}; $('pp-remarks').innerHTML = ''; $('pp-rows').innerHTML = ''; ppmAddRow(p);
   $('ppm-modal').classList.add('open');
 }
 function closePpm() { $('ppm-modal').classList.remove('open'); }
@@ -1984,12 +2070,14 @@ function savePpm() {
     if (old) Object.keys(old).forEach(key => { if (!(key in rec)) rec[key] = old[key]; });
     out.push(rec);
   });
+  const nSub = ppSubApply(old ? out[0] : null, old ? `${old.plant}|${old.type}|${old.activity}` : '');
   if (!out.length) { alert('กรุณากรอกอย่างน้อย 1 งาน'); return; }
   if (plant && !(pjRecords||[]).some(p=>p.name===plant) && !options.ppmProject.includes(plant)) options.ppmProject.push(plant);
   out.forEach(r => [['ppmOwner',owner],['ppmActivity',r.activity],['ppmType',r.type],['ppmTeam',r.team],['ppmStatus',r.status]]
     .forEach(([key,val]) => { if (val && !options[key].includes(val)) options[key].push(val); }));
   out.forEach(r => opsRegister(r.operators));
   saveOpts();
+  if (nSub) toast(`แก้งานย่อยแล้ว — ใช้กับ ${nSub} รอบของ Activity นี้`);
   if (old) ppmRecords[ppmRecords.findIndex(x=>x.pid===old.pid)] = out[0]; else ppmRecords.push(...out);
   ppmSaveStore(); closePpm(); planpmInit(); renderCur();
   if (!old && typeof opAfterSave === 'function') out.forEach(r => opAfterSave('ppm', r.pid));
@@ -2081,6 +2169,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('ppm-fmonth').addEventListener('change',e => { ppmMonth=e.target.value;  renderPlanPM(); });
   $('ppm-ftype').addEventListener('change', e => { ppmType=e.target.value;   renderPlanPM(); });
   $('ppm-factivity').addEventListener('change',e => { ppmActivity=e.target.value; renderPlanPM(); });
+  $('pp-rows').addEventListener('change', e => { if (/^pp-(activity|type)-/.test(e.target.id || '')) ppSubRender(); });
   $('ppm-fowner').addEventListener('change',e => { ppmOwner=e.target.value; ppmProjOpts(); renderPlanPM(); });
   $('ppm-fproject').addEventListener('change',e => { ppmProj=e.target.value; renderPlanPM(); });
   $('ppm-fstatus').addEventListener('change',e => { ppmStatus=e.target.value; renderPlanPM(); });

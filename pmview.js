@@ -342,7 +342,7 @@ function pvSubSync() {
     .forEach(r => { const t = T.get(K(r)) || T.set(K(r), []).get(K(r));
       let at = 0; r.subs.forEach(s => { const j = t.findIndex(x => sk(x) === sk(s)); if (j < 0) t.splice(at++, 0, { desc: s.desc, act: s.act }); else at = j + 1; }); });
   (ppmRecords || []).forEach(r => {
-    const t = T.get(K(r)); if (!t) return;
+    const t = (options.subTpl && Array.isArray(options.subTpl[K(r)])) ? options.subTpl[K(r)] : T.get(K(r)); if (!t) return;
     const cur = Array.isArray(r.subs) ? r.subs : [], had = cur.length;
     if (had === t.length && cur.every((s, i) => sk(s) === sk(t[i]))) return;
     const fin = ppmStatusOf(r) === 'เสร็จแล้ว' ? (r.end || r.start || '') : '';

@@ -1332,3 +1332,13 @@ html[data-view="phone"] .pv-det-in { position: sticky; left: 10px; max-width: ca
 .pv-chip { font-size: 12px; padding: 2px 9px; border-radius: 10px; background: #eef3f0; }
 .pv-chip.new { background: #e3edf9; color: #2459a0; } .pv-chip.mg { background: #fff1d6; color: #8a5a00; } .pv-chip.up { background: #dff2e6; color: #1d6b3e; }
 .pv-mg { margin: 4px 0 0 24px; font-size: 12px; } .pv-mg summary { cursor: pointer; color: #2e6b4f; } .pv-mg div { padding: 3px 0; border-bottom: 1px dotted #e1e7e3; }
+/* งานย่อยในฟอร์ม PM&AN (v1.28) */
+.pp-sub-blk { margin: 6px 0 14px; }
+.pp-sub-h { margin-bottom: 6px; }
+.pp-sub-t { width: 100%; border-collapse: collapse; font-size: 13px; }
+.pp-sub-t th { text-align: left; font-weight: 600; color: #fff; padding: 4px 6px; border-bottom: 1px solid #dcd8cd; }
+.pp-sub-t td { padding: 3px 6px; border-bottom: 1px dashed #e6e2d8; }
+.pp-sub-t td.c, .pp-sub-t th.c { text-align: center; width: 34px; }
+.pp-sub-t input { width: 100%; box-sizing: border-box; padding: 5px 7px; border: 1px solid #d5d1c6; border-radius: 6px; font: inherit; }
+.pp-sub-t td:nth-child(3) { width: 26%; } .pp-sub-t input[type="date"] { min-width: 140px; }
+html[data-view="phone"] .pp-sub-t td:nth-child(3) { width: auto; }
