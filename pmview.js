@@ -222,15 +222,28 @@ function pvLabel(it, type) {
   if (/visual/i.test(it.act)) return 'Visual Inspect';
   return actCanon(it.act) || it.sec || it.desc;
 }
+// แบบฟอร์มที่มีหัวข้อ AC Distribution System (CB test) + Inverter (v1.30) — เช่นไฟล์ของกลุ่ม AMEC / SKT-A
+// QPM: Thermo Scan → Thermography • Water distribution → Water System • ที่เหลือ → Inspection & Cleaning (คนละงาน เลขรอบเดียวกัน)
+// AN: หัวข้อ AC Distribution System + Inverter (งาน PM) → Low voltage (งานย่อยแยกตามหัวข้อ) • Low voltage and Communication → งานของตัวเอง
+//     Measurement แต่ละรายการ → งานของตัวเอง (V-I Test, Insulation Cable DC, AC Distribution System, Inverter, Grounding Resistance)
+const pvIsBg = sh => sh.items.some(it => /^ac distribution system$/i.test(it.sec.trim()) && /cb\b.*resistance/i.test(it.desc));
+function pvLabelBg(it, type) {
+  if (type === 'QPM') return /thermo/i.test(it.act) ? 'Thermography' : /water/i.test(it.sec) ? 'Water System' : 'Inspection & Cleaning';
+  if (/measure/i.test(it.sec) || /measure/i.test(it.act)) { const m = PV_MEAS.find(([re]) => re.test(it.desc)); return m ? m[1] : it.desc; }
+  if (/^(ac distribution system|inverter)$/i.test(it.sec.trim())) return 'Low voltage';
+  if (/communic/i.test(it.sec)) return 'Low voltage & Communication';
+  return pvLabel(it, type);
+}
 // แปลง 1 ชีตเป็นงาน (ยังไม่บันทึก)
 function pvBuild(sh, svcYear, project) {
   const G = {}, mv = [];
+  const bg = pvIsBg(sh);
   sh.items.forEach(it => {
     const type = pvPerType(it.per); if (!type || type === 'skip') return;
-    const M = pvMatch(it), label = pvLabel(it, type), ref = it.plan.length ? null : pvRefPlan(sh, it);
+    const M = pvMatch(it), label = bg ? pvLabelBg(it, type) : pvLabel(it, type), ref = it.plan.length ? null : pvRefPlan(sh, it);
     (ref || it.plan).forEach(i => {
-      const sub = { desc: it.desc, act: it.act, actual: M[i] || '' }; if (ref) sub.guess = true;
-      const rule = type === 'AN' && PV_MOVE.find(x => x.test(it)); if (rule) { mv.push({ i, sub, rule }); return; }
+      const sub = { desc: it.desc, act: bg && label === 'Low voltage' ? it.sec.trim() : it.act, actual: M[i] || '' }; if (ref) sub.guess = true;
+      const rule = !bg && type === 'AN' && PV_MOVE.find(x => x.test(it)); if (rule) { mv.push({ i, sub, rule }); return; }
       const { y, m, w } = pvCol(sh, i), key = `${project}|${sh.year}|${type}|${label}|${m}_${w}`;
       const g = G[key] = G[key] || { key, type, label, y, m, w, i, freq: it.per, subs: [], acts: [] };
       g.subs.push(sub); if (sub.actual) g.acts.push(sub.actual);
@@ -240,9 +253,9 @@ function pvBuild(sh, svcYear, project) {
   const Q = Object.values(G).filter(g => g.type === 'QPM');
   Q.sort((a, b) => a.subs.length - b.subs.length).forEach(g => {
     if (!G[g.key]) return;
-    const t = Q.filter(x => x !== g && G[x.key] && x.subs.length > g.subs.length && Math.abs(x.i - g.i) <= 6 && !g.subs.some(s => x.subs.some(z => z.desc === s.desc)))
+    const t = Q.filter(x => x !== g && G[x.key] && x.label === g.label && x.subs.length > g.subs.length && Math.abs(x.i - g.i) <= 6 && (bg || !g.subs.some(s => x.subs.some(z => z.desc === s.desc))))
       .sort((a, b) => Math.abs(a.i - g.i) - Math.abs(b.i - g.i))[0];
-    if (t) { t.subs.push(...g.subs); t.acts.push(...g.acts); delete G[g.key]; }
+    if (t) { g.subs.forEach(s => { const o = t.subs.find(z => z.desc === s.desc && z.act === s.act); if (!o) t.subs.push(s); else if (!o.actual && s.actual) o.actual = s.actual; });   /* แบบฟอร์ม v1.30: รายการซ้ำในรอบใกล้กัน = ทำครั้งเดียว */ t.acts.push(...g.acts); delete G[g.key]; }
   });
   mv.forEach(({ i, sub, rule }) => {
     let g = Object.values(G).filter(rule.to).sort((a, b) => Math.abs(a.i - i) - Math.abs(b.i - i) || a.i - b.i)[0];
@@ -267,6 +280,9 @@ async function pvRead(file) {
   const wb = new X.Workbook();
   try { await wb.xlsx.load(await file.arrayBuffer()); } catch (e) { alert('เปิดไฟล์ Excel ไม่ได้: ' + e.message); return; }
   const sheets = wb.worksheets.filter(ws => ws.state !== 'hidden' && ws.state !== 'veryHidden').map(pvParseSheet).filter(Boolean).sort((a, b) => a.year - b.year);
+  // Sheet ปีถัดไปที่วันที่ซ้ำกับ Sheet ก่อนหน้า (ไฟล์คัดลอกมาแล้วไม่ได้แก้ปี) → เลื่อนเป็นปีถัดไป (v1.30)
+  const ym = c => c.y * 12 + c.m;
+  sheets.forEach((sh, i) => { if (!i) return; const p = sheets[i - 1], d = ym(p.cols[0]) - ym(sh.cols[0]); if (d < 0) return; const n = Math.floor(d / 12) + 1; sh.cols.forEach(c => { c.y += n; }); sh.year += n; sh.shifted = n; });
   if (!sheets.length) { alert('ไม่พบตาราง PM Master Schedule ในไฟล์นี้\n(ต้องมีหัวตาราง No. / Description / Activity / Period และแถวเดือนที่เป็นวันที่)'); return; }
   const kwp = /([\d,]+(?:\.\d+)?)\s*kwp/i.exec(sheets[0].title || '');
   pvImp = { file: file.name, sheets, cap: kwp ? +kwp[1].replace(/,/g, '') / 1000 : '' };
@@ -285,6 +301,8 @@ const pvNorm = s => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
 function pvCanon(a) {
   const s = pvNorm(a);
   if (/thermo|\bir\b/.test(s)) return 'thermo';
+  if (/water/.test(s)) return 'water';
+  if (/communic/.test(s)) return 'lvc';            // Low voltage & Communication เป็นคนละงานกับ Low voltage (v1.30)
   if (/insul/.test(s)) return /\bdc\b/.test(s) ? 'insdc' : /\bac\b/.test(s) ? 'insac' : 'ins';
   if (/v-?i\b|i-?v\b|string volt/.test(s)) return 'vi';
   if (/ground|earth/.test(s)) return 'lv';             // Grounding Resistance อยู่ในงาน Low voltage
@@ -311,7 +329,7 @@ function pvPlan(p, picks) {
       if (old && old.pmMerged) { used.add(old.pid); plan.push({ g, act: 'upd', r: old }); return; }
       const win = g.type === 'AN' ? 120 : 75;
       const cand = (ppmRecords || []).filter(r => !r.pmKey && !used.has(r.pid) && pvSamePlant(r.plant, p) && +r.year === g.year
-          && pvNorm(r.type) === pvNorm(g.type) && (g.type !== 'AN' || pvCanonEq(pvCanon(r.activity), pvCanon(g.label))) && pvWebDate(r))
+          && pvNorm(r.type) === pvNorm(g.type) && pvCanonEq(pvCanon(r.activity), pvCanon(g.label)) && pvWebDate(r))
         .map(r => ({ r, d: pvDayDiff(pvWebDate(r), g.wk.a) })).filter(x => x.d <= win).sort((a, b) => a.d - b.d);
       if (cand.length) { used.add(cand[0].r.pid); plan.push({ g, act: 'merge', r: cand[0].r, drop: old }); }
       else plan.push({ g, act: old ? 'upd' : 'new', r: old });
@@ -327,7 +345,7 @@ function pvImpRows() {
     const q = pl.filter(x => x.g.type === 'QPM').length, an = pl.length - q, dn = pl.filter(x => x.g.subs.every(pvSubDone)).length;
     const nU = pl.filter(x => x.act === 'upd').length, mg = pl.filter(x => x.act === 'merge'), nN = pl.filter(x => x.act === 'new').length;
     const skip = uniq(sh.items.filter(it => { const t = pvPerType(it.per); return !t || t === 'skip'; }).map(it => it.per || '-'));
-    return `<div class="pv-imp-row"><label><input type="checkbox" class="pv-imp-ck" data-i="${i}" checked> <b>ปีที่ ${i + 1} · ${pvRange(sh)}</b> <small>(${esc(sh.sheet)})</small> — ${pl.length} Work order (QPM ${q} • AN ${an}) • เสร็จตามไฟล์ ${dn}</label>`
+    return `<div class="pv-imp-row"><label><input type="checkbox" class="pv-imp-ck" data-i="${i}" checked> <b>ปีที่ ${i + 1} · ${pvRange(sh)}</b> <small>(${esc(sh.sheet)})</small>${sh.shifted ? ' <small class="pv-warn">⚠️ วันที่ในชีตนี้ซ้ำกับปีก่อน → ใช้เป็นปีถัดไป</small>' : ''} — ${pl.length} Work order (QPM ${q} • AN ${an}) • เสร็จตามไฟล์ ${dn}</label>`
       + `<div class="pv-imp-acts">${nN ? `<span class="pv-chip new">➕ ใหม่ ${nN}</span>` : ''}${mg.length ? `<span class="pv-chip mg">🔗 ตรงกับงานในเว็บ ${mg.length} → รวม ใช้วันที่ตามเว็บ</span>` : ''}${nU ? `<span class="pv-chip up">↻ อัปเดตงานที่นำเข้าไว้ ${nU}</span>` : ''}${pl.some(x => x.g.guess) ? ` <span class="pv-warn">≈ เติมแผนที่ไฟล์ไม่ได้ระบาย: ${esc(uniq(pl.filter(x => x.g.guess).map(x => x.g.label)).join(', '))}</span>` : ''}${skip.length ? ` <span class="pv-note">ไม่นำเข้า: ${esc(skip.join(', '))}</span>` : ''}</div>`
       + (mg.length ? `<details class="pv-mg"><summary>ดูงานที่จับคู่ (${mg.length})</summary>${mg.map(x => `<div>${woCell(x.r.workOrder)} ${esc(x.r.type)} · ${esc(x.r.activity || '-')} · เว็บ: <b>${esc(x.r.start || PPM_MN[x.r.month] + ' ' + x.r.year)}</b>${x.r.end && x.r.end !== x.r.start ? '–' + esc(x.r.end) : ''} (${esc(ppmStatusOf(x.r))}) ↔ ไฟล์: ${esc(x.g.label)} แผน ${esc(x.g.wk.a)}${x.drop ? ' <span class="pv-warn">• รวมงานที่นำเข้าซ้ำไว้ก่อนหน้า</span>' : ''}</div>`).join('')}</details>` : '')
       + '</div>';
@@ -409,7 +427,7 @@ function pvMergeWeb(pids) {
     const dw = pvWebDate(w); if (!dw) return;
     const win = w.type === 'AN' ? 120 : 75;
     const c = ppmRecords.filter(i => i.pmKey && !i.pmMerged && !drop.has(i.pid) && i.plant === w.plant && pvNorm(i.type) === pvNorm(w.type)
-        && (w.type !== 'AN' || pvCanonEq(pvCanon(i.activity), pvCanon(w.activity))))
+        && pvCanonEq(pvCanon(i.activity), pvCanon(w.activity)))
       .map(i => ({ i, d: pvDayDiff(i.planDate || pvWebDate(i), dw) })).filter(x => x.d <= win).sort((a, b) => a.d - b.d)[0];
     if (!c) return;
     const g = c.i, subs = (g.subs || []).map(s => ({ ...s })), fin = ppmStatusOf(w) === 'เสร็จแล้ว' ? (w.end || w.start) : '';
