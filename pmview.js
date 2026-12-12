@@ -312,6 +312,8 @@ function pvCanon(a) {
   return '';
 }
 const pvCanonEq = (a, b) => !!a && !!b && (a === b || (a === 'ins' && /^ins(ac|dc)$/.test(b)) || (b === 'ins' && /^ins(ac|dc)$/.test(a)));
+// Activity เดียวกัน (ชื่อตรงกัน หรือกลุ่มเดียวกัน) — ใช้ตอนนำเข้าซ้ำ แยกงานที่เคยถูกรวมผิดรอบ (v1.31)
+const pvSameAct = (a, b) => pvNorm(a) === pvNorm(b) || pvCanonEq(pvCanon(a), pvCanon(b));
 function pvSamePlant(x, p) {
   if (pjCanon(x) === pjCanon(p)) return true;
   const pj = (pjRecords || []).find(q => q.name === p) || {}, set = new Set([p, pj.codeOm, pj.refErp, pj.nameErp].filter(Boolean).map(pvNorm));
@@ -325,7 +327,7 @@ function pvPlan(p, picks) {
   picks.forEach(i => {
     const gs = pvBuild(pvImp.sheets[i], i + 1, p).sort((a, b) => a.wk.a.localeCompare(b.wk.a));
     gs.forEach(g => {
-      const old = (ppmRecords || []).find(x => x.pmKey === g.key) || null;
+      const old = (ppmRecords || []).find(x => x.pmKey === g.key && pvSameAct(x.activity, g.label)) || null;
       if (old && old.pmMerged) { used.add(old.pid); plan.push({ g, act: 'upd', r: old }); return; }
       const win = g.type === 'AN' ? 120 : 75;
       const cand = (ppmRecords || []).filter(r => !r.pmKey && !used.has(r.pid) && pvSamePlant(r.plant, p) && +r.year === g.year
@@ -378,7 +380,7 @@ function pvApplyImport() {
   const keepSub = (subs, from) => subs.forEach(s => { const o = ((from && from.subs) || []).find(x => x.desc === s.desc && x.act === s.act); if (o && o.actual && !s.actual) s.actual = o.actual; });
   const yrs = new Set(pick.map(i => pvImp.sheets[i].year)), sy = r => +String(r.pmKey || '').split('|')[1];
   const newKeys = new Set(pick.flatMap(i => pvBuild(pvImp.sheets[i], i + 1, p).map(g => g.key)));
-  ppmRecords.forEach(r => { if (r.plant === p && r.pmKey && r.pmMerged && yrs.has(sy(r)) && !newKeys.has(r.pmKey)) ['pmKey', 'pmMerged', 'pmGuess', 'subs', 'planDate', 'planEnd', 'planWeek', 'svcYear', 'freq', 'xlActual', 'roundTotal', 'webDates', 'src'].forEach(k => delete r[k]); });
+  ppmRecords.forEach(r => { if (r.plant === p && r.pmKey && r.pmMerged && yrs.has(sy(r)) && (!newKeys.has(r.pmKey) || !pvSameAct(r.activity, String(r.pmKey).split('|')[3]))) ['pmKey', 'pmMerged', 'pmGuess', 'subs', 'planDate', 'planEnd', 'planWeek', 'svcYear', 'freq', 'xlActual', 'roundTotal', 'webDates', 'src'].forEach(k => delete r[k]); });
   pvPlan(p, pick).forEach(({ g, act, r, drop: old }) => {
     const acts = uniq(g.acts).join(', '), pm = { pmKey: g.key, pmGuess: !!g.guess, subs: g.subs, planDate: g.wk.a, planEnd: g.wk.b, planWeek: 'W' + g.w, svcYear: g.svcYear, freq: g.freq, xlActual: acts };
     keep.add(g.key);
@@ -405,7 +407,7 @@ function pvApplyImport() {
   });
   // งานที่นำเข้าไว้แต่ไม่มีในไฟล์แล้ว: งานที่สร้างจากการนำเข้า → ลบ • งานเดิมของเว็บที่เคยรวมไว้ → คงไว้ แค่ยกเลิกการผูก
   const nb = ppmRecords.length;
-  ppmRecords = ppmRecords.filter(r => !drop.has(r.pid) && !(r.plant === p && r.pmKey && !r.pmMerged && yrs.has(sy(r)) && !keep.has(r.pmKey)));
+  ppmRecords = ppmRecords.filter(r => !drop.has(r.pid) && !(r.plant === p && r.pmKey && !r.pmMerged && yrs.has(sy(r)) && (!keep.has(r.pmKey) || !pvSameAct(r.activity, String(r.pmKey).split('|')[3]))));
   const nDel = nb - ppmRecords.length;
   pvSubSync();
   ppmRoundSync();
