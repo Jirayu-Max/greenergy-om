@@ -165,6 +165,8 @@ function pvFill(c) {
   if (fg.indexed != null) return ![8, 9, 64, 65].includes(+fg.indexed);
   return false;
 }
+// แบบฟอร์มรายการอุปกรณ์ที่มีคอลัมน์ Activity ด้วย (v1.34 เช่น Siam paragon): หัวข้อ Combiner Box + Thermal Photography Inspection
+const pvIsEqList = items => items.some(it => /combiner\s*box/i.test(it.sec)) && items.some(it => /thermal\s*photo/i.test(it.desc));
 function pvParseSheet(ws) {
   let hr = 0;
   for (let r = 1; r <= 12 && !hr; r++) if (/^description$/i.test(pvVal(ws.getRow(r).getCell(2).value))) hr = r;
@@ -182,7 +184,7 @@ function pvParseSheet(ws) {
     let d = pvVal(row.getCell(pc).value);
     if (/^actual$/i.test(d)) {                                       // แถว Actual (เซลล์ผสานคืนค่าของแถวบน)
       // แบบฟอร์มรายการอุปกรณ์: แถวแผนที่พิมพ์ช่อง Period ผิดเป็น "Actual" (แถวถัดไปเป็น Actual ของรายการเดียวกัน) → ยังเป็นแถวแผน
-      if (pc === 3 && b && pvVal(ws.getRow(r - 1).getCell(2).value) !== b && pvVal(ws.getRow(r + 1).getCell(2).value) === b) d = '?'; else continue;
+      if (b && pvVal(ws.getRow(r - 1).getCell(2).value) !== b && pvVal(ws.getRow(r + 1).getCell(2).value) === b) d = '?'; else continue;
     }
     // แถวงาน = มีความถี่ในคอลัมน์ D (เลขข้อ "-", "1.1" หรือว่างก็ได้ — v1.24) • แถวหัวข้อ = ไม่มีความถี่ หรือเซลล์ผสานทั้งแถว
     if (!b) continue;
@@ -207,7 +209,7 @@ function pvParseSheet(ws) {
     pos = d === last ? pos + 1 : 1; last = d;
     cols.push({ y: +d.slice(0, 4), m: +d.slice(5, 7), w: Math.min(pos, 4) });
   }
-  return items.length ? { sheet: ws.name.trim(), year: y, cols, title, items, fmt: pc === 3 ? 'eq' : '' } : null;
+  return items.length ? { sheet: ws.name.trim(), year: y, cols, title, items, fmt: pc === 3 || pvIsEqList(items) ? 'eq' : '' } : null;
 }
 // จับคู่วันที่ทำจริงกับรอบแผนของรายการเดียวกัน (ทำคนละสัปดาห์กับแผนได้: ก่อนแผน ≤ 4 สัปดาห์ / หลังแผน ≤ 16 สัปดาห์)
 function pvMatch(it) {
