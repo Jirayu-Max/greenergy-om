@@ -434,7 +434,7 @@ function pvDedupe() {
     if (gone.has(x.pid)) return; const dx = dOf(x); if (!dx) return;
     const win = x.type === 'AN' ? 120 : 60;
     const best = ppmRecords.filter(r => r !== x && isImp(r) && !gone.has(r.pid) && r.plant === x.plant && pmSheet(r) !== pmSheet(x) && pvNorm(r.type) === pvNorm(x.type)
-        && (x.type !== 'AN' || pvCanonEq(pvCanon(r.activity), pvCanon(x.activity))) && dOf(r) && pvDayDiff(dOf(r), dx) <= win)
+        && pvCanonEq(pvCanon(r.activity), pvCanon(x.activity))   /* v1.29: QPM ก็ต้อง Activity เดียวกัน */ && dOf(r) && pvDayDiff(dOf(r), dx) <= win)
       .sort((a, b) => score(b) - score(a) || pvDayDiff(dOf(a), dx) - pvDayDiff(dOf(b), dx))[0];
     if (!best) return;
     let keep = best, drop = x; if (isImp(best) && score(x) > score(best)) { keep = x; drop = best; }

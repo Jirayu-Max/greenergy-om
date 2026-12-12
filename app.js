@@ -1866,8 +1866,9 @@ function ppmFiltered() {
 }
 // Round อัตโนมัติ (v1.21): เรียงงานตามวันที่ในแต่ละกลุ่ม แล้วให้เลขรอบ 1, 2, 3 … / จำนวนงานในกลุ่ม
 // กลุ่ม = โครงการ + ประเภท — QPM นับรวมทุก Activity, AN/PPM แยกตาม Activity • คืนจำนวนงานที่เลขรอบเปลี่ยน
+// เลขรอบนับแยกตาม Activity ทั้ง QPM และ AN (v1.29) — Inspection & Cleaning กับ Thermography ของรอบเดียวกันได้เลขรอบเดียวกัน
 function ppmRoundSync() {
-  const grp = {}, key = r => [r.plant || '', r.type || '', r.type === 'QPM' ? '' : String(r.activity || '').replace(/\s+/g, ' ').trim().toLowerCase()].join('|');
+  const grp = {}, key = r => [r.plant || '', r.type || '', String(r.activity || '').replace(/\s+/g, ' ').trim().toLowerCase()].join('|');
   const dt = r => String(r.planDate || r.start || `${r.year}-${String(r.month).padStart(2, '0')}-15`);
   (ppmRecords || []).forEach(r => (grp[key(r)] = grp[key(r)] || []).push(r));
   let n = 0;
