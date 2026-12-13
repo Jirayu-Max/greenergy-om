@@ -1284,6 +1284,42 @@ function renderProjects() {
       </td>
     </tr>`).join('') : '<tr><td colspan="20" class="empty">ไม่พบโปรเจกต์</td></tr>';
 }
+// Export Project list OM เป็น Excel — ตามตัวกรองที่เลือกอยู่ (v1.35)
+async function pjExport() {
+  let X; try { X = await loadExcelJS(); } catch (e) { alert(e.message); return; }
+  const rows = pjFiltered(), F = 'Tahoma', wb = new X.Workbook();
+  const ws = wb.addWorksheet('Project list OM', { views: [{ state: 'frozen', xSplit: 3, ySplit: 1 }], pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+  const num = v => typeof v === 'number' ? v : (v === '' || v == null || isNaN(+v) ? (v || '') : +v);
+  const C = [
+    ['No.', 6, p => num(p.no)], ['Project', 28, p => p.name], ['Code OM', 20, p => p.codeOm], ['Ref ERP', 12, p => p.refErp], ['ชื่อตาม ERP', 34, p => p.nameErp],
+    ['No. ERP', 12, p => p.noErp], ['No. OM', 12, p => p.noOm],
+    ['Capacity', 11, p => num(p.capacity), '0.0000'], ['Unit', 7, p => p.unit], ['Project Type', 14, p => p.type], ['Regional', 18, p => p.region], ['Province', 14, p => p.province],
+    ['Owner', 18, p => p.owner], ['Status', 18, p => p.status], ['OM/Y', 7, p => num(p.omY)], ['Start OM', 12, p => p.startOM], ['Stop OM', 12, p => p.stopOM],
+    ['Warranty (Y)', 10, p => num(p.warrantyY)], ['Start Warranty', 13, p => p.startWarranty], ['Stop Warranty', 13, p => p.stopWarranty],
+    ['GPS', 22, p => p.gps], ['ติดต่อ', 26, p => (p.phones || []).join('\n')], ['Email', 26, p => (p.emails || []).join('\n')],
+    ['ลิงก์', 40, p => (Array.isArray(p.links) ? p.links : []).filter(l => l && l.url).map(l => (l.label ? l.label + ': ' : '') + normUrl(l.url)).join('\n')],
+    ['Budget ตามสัญญา (฿)', 16, p => num(p.budgetContract), '#,##0'], ['Budget 1 ปี (฿)', 14, p => num(p.budgetYear), '#,##0'],
+    ['BOQ รวม (฿)', 14, p => Math.round((p.boq || []).reduce((s, b) => s + (+b.amount || 0), 0)) || '', '#,##0'],
+  ];
+  ws.columns = C.map(([h, w]) => ({ width: w }));
+  ws.addRow(C.map(c => c[0]));
+  rows.forEach(p => ws.addRow(C.map(c => { const v = c[2](p); return v == null ? '' : v; })));
+  const bd = { style: 'thin', color: { argb: 'FFD5D2C8' } };
+  ws.eachRow((r, i) => r.eachCell({ includeEmpty: true }, (c, col) => {
+    c.border = { top: bd, bottom: bd, left: bd, right: bd };
+    c.alignment = { vertical: 'top', wrapText: true, horizontal: typeof c.value === 'number' ? 'right' : 'left' };
+    if (i === 1) { c.font = { name: F, size: 10, bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2A5444' } }; c.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true }; return; }
+    c.font = { name: F, size: 10 }; if (C[col - 1] && C[col - 1][3] && typeof c.value === 'number') c.numFmt = C[col - 1][3];
+  }));
+  ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: C.length } };
+  const tot = ws.addRow(C.map(([h]) => h === 'Project' ? `รวม ${rows.length} โปรเจกต์` : h === 'Capacity' ? rows.reduce((s, p) => s + (+p.capacity || 0), 0) : ''));
+  tot.eachCell(c => { c.font = { name: F, size: 10, bold: true }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEEF4EF' } }; });
+  tot.getCell(C.findIndex(c => c[0] === 'Capacity') + 1).numFmt = '0.0000';
+  const buf = await wb.xlsx.writeBuffer(), a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  a.download = `Project list OM_${today()}.xlsx`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 800);
+  toast(`Export Project list OM ${rows.length} โปรเจกต์แล้ว`);
+}
 // ═══ จังหวัด (77) → ภาค ═══
 const TH_REGIONS = {
   'ภาคเหนือ': 'เชียงราย เชียงใหม่ น่าน พะเยา แพร่ แม่ฮ่องสอน ลำปาง ลำพูน อุตรดิตถ์',

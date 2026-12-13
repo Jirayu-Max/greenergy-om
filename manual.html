@@ -37,7 +37,7 @@
 </head>
 <body>
 <header><div class="in">
-  <div><h1>📖 คู่มือการใช้งาน O&amp;M GREENERGY</h1><p>อัปเดตล่าสุด <b id="upd">12 ธันวาคม 2026</b> • เวอร์ชัน <b id="ver">v1.34</b> • ระบบบันทึกและวางแผนงานบำรุงรักษาของทีม O&amp;M</p></div>
+  <div><h1>📖 คู่มือการใช้งาน O&amp;M GREENERGY</h1><p>อัปเดตล่าสุด <b id="upd">13 ธันวาคม 2026</b> • เวอร์ชัน <b id="ver">v1.35</b> • ระบบบันทึกและวางแผนงานบำรุงรักษาของทีม O&amp;M</p></div>
   <a href="./">← กลับไปหน้าระบบ</a>
 </div></header>
 
@@ -62,6 +62,7 @@
   <h2>🆕 มีอะไรใหม่</h2>
   <table class="log">
     <tr><th>เวอร์ชัน</th><th>วันที่</th><th>การเปลี่ยนแปลง</th></tr>
+    <tr><td>v1.35</td><td>13 ธ.ค. 2026</td><td>Project list OM: ปุ่ม <b>📗 Export Excel</b> ดาวน์โหลดรายการโปรเจกต์ตามตัวกรองที่เลือกเป็นไฟล์ Excel (ทุกคอลัมน์ + Budget / BOQ รวม, แถวท้ายสรุป Capacity รวม)</td></tr>
     <tr><td>v1.34</td><td>12 ธ.ค. 2026</td><td>นำเข้า PM Plan: ไฟล์แบบฟอร์มรายการอุปกรณ์ที่<b>มีคอลัมน์ Activity ด้วย</b> (เช่น Siam paragon, KSQ) อ่านแบบเดียวกับ MMTH 4 แล้ว — QPM Inspection &amp; Cleaning + QPM Thermography 3 รอบ/ปี, AN V-I Test / Insulation Cable / Low voltage • Water distribution ไม่นำเข้า • นำเข้าไฟล์เดิมซ้ำ งานที่อ่านผิดแบบเก่าจะถูกลบให้เอง</td></tr>
     <tr><td>v1.33</td><td>12 ธ.ค. 2026</td><td>นำเข้า PM Plan <b>แบบฟอร์มรายการอุปกรณ์</b> (เช่น MMTH4 — ไม่มีคอลัมน์ Activity) ได้แล้ว: QPM Inspection &amp; Cleaning + QPM Thermography (เลขรอบเดียวกัน) และงานรายปี AN V-I Test / Insulation Cable / Low voltage (รวม CB, SWG, RMU, ระบบป้องกัน และหม้อแปลง) • งานย่อยแสดงชื่ออุปกรณ์ › รายการ ดูง่าย • งานในเว็บที่ทำคนละเดือนกับแผนข้ามปี (ธ.ค. → ม.ค.) จับคู่ได้</td></tr>
     <tr><td>v1.32</td><td>12 ธ.ค. 2026</td><td>นำเข้า PM Plan แบบฟอร์ม AC Distribution System + Inverter (BGRIM เช่น SCAL, SKT-A, AMEC): <b>นำเข้าเฉพาะ 3 งานหลัก</b> — QPM Inspection &amp; Cleaning, QPM Thermography และ AN Low voltage (AC Distribution System 3 + Inverter 2) • รายการอื่น (Water distribution, Measurement, Low voltage and Communication) ไม่นำเข้า และแสดงรายชื่อในหน้าต่างนำเข้า</td></tr>
@@ -251,6 +252,7 @@
     <li>ฟอร์มแบ่ง 4 กล่อง: <b>1. ข้อมูล</b> (No., Project no./Ref.code/ชื่อ ERP, Project no./code/ชื่อ OM, Owner, Capacity, Unit, Project Type, ภาค อัตโนมัติ, จังหวัด, GPS) • <b>2. สถานะ</b> (OM/Y, Start/Stop OM, Status OM, Warranty Year, Start/Stop Warranty, Status Warranty อัตโนมัติ) • <b>3. ติดต่อ</b> (หลายเบอร์/หลายอีเมล) • <b>4. Budget</b> (ตามสัญญา, 1 ปี, BOQ ตาม Activity) • และลิงก์แชร์โฟลเดอร์</li>
     <li>Stop OM = Start OM + OM/Y − 1 วัน • Stop Warranty = Start Warranty + Warranty Year − 1 วัน (ไม่ใส่ Start Warranty จะใช้ Start OM)</li>
     <li><b>Project code (OM)</b> ใช้เป็นรหัสโครงการต่อท้ายเลข Work Order (ถ้าไม่ได้ตั้งรหัสเองที่ 🔤 รหัส WO) • <b>Ref.code (ERP)</b> ต่อท้ายเลข Work Order อีกส่วน</li>
+    <li><b>📗 Export Excel:</b> ดาวน์โหลดรายการโปรเจกต์เป็นไฟล์ Excel <b>ตามตัวกรองที่เลือกอยู่</b> (ค้นหา / ภูมิภาค / ประเภท / สถานะ / OM Expiry / Owner) — มีทุกคอลัมน์ของตาราง รวม Code OM, Ref ERP, ติดต่อ, Email, ลิงก์, Budget และ BOQ รวม • แถวหัวมีตัวกรองของ Excel และแถวท้ายสรุปจำนวนโปรเจกต์ + Capacity รวม</li>
     <li><b>📥 นำเข้าจาก Excel:</b> เลือกไฟล์ <b>10 Customer database.xlsx</b> (แผ่น Customer data) → ระบบจับคู่กับโครงการในเว็บด้วยชื่อ (ต้องตรงกับ Project name (OM), Project / O&amp;M service, Project name (ERP), Project code (OM) หรือ Ref.code (ERP)) → หน้าต่างตรวจแสดงทีละโครงการว่าช่องไหนเปลี่ยนจากอะไรเป็นอะไร ติ๊กเลือกกลุ่มข้อมูลที่ต้องการ แล้วกด 💾 นำเข้าและบันทึก • ช่องที่ Excel ว่างไม่ทับของเดิม • จังหวัดภาษาอังกฤษแปลงเป็นภาษาไทยให้ • เลือกเพิ่มโครงการที่มีใน Excel แต่ไม่มีในเว็บได้ • ไฟล์อ่านในเครื่องเท่านั้น ไม่ถูกอัปโหลด</li>
     <li><b>🔔 Alert Center:</b> 🟠 สัญญา OM ที่กำลังจะหมดอายุ = Stop OM ภายใน 90 วัน • 🔴 หมดอายุแล้ว = เลย Stop OM • ⚠️ Warning = Stop Warranty ภายใน 30 วัน • คลิกรายการเพื่อค้นหาในตาราง</li>
     <li>รายชื่อโครงการและ Owner ที่นี่คือตัวเลือกในฟอร์มงาน — ควรเพิ่มโครงการใหม่ที่นี่ก่อน</li></ul>
