@@ -6,7 +6,7 @@ const LV_KEY = 'greenergy_leaves';
 const LV_TYPES = { sick: { th: 'ลาป่วย', s: 'ป', c: '#d9542c' }, personal: { th: 'ลากิจ', s: 'ก', c: '#2e6db4' }, vacation: { th: 'ลาพักร้อน', s: 'พ', c: '#2e9b5b' } };
 const LV_HALF = { '': 'เต็มวัน', am: 'ครึ่งวันเช้า', pm: 'ครึ่งวันบ่าย' };
 let leaves = [], lvNextId = 1, lvMonth = today().slice(0, 7), lvTeam = '', lvEditId = null;
-try { const d = JSON.parse(localStorage.getItem(LV_KEY) || '[]'); if (Array.isArray(d)) leaves = d; } catch (e) {}
+try { const d = JSON.parse(lsGet(LV_KEY) || '[]'); if (Array.isArray(d)) leaves = d; } catch (e) {}
 lvNextId = Math.max(0, ...leaves.map(l => l.lid || 0)) + 1;
 function lvSave() { lsSave(LV_KEY, JSON.stringify(leaves)); }
 

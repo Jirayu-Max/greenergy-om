@@ -8,8 +8,8 @@ const WEL_DEF = { amount: 500, rollover: true, exclude: [], ver: 2, since: '2026
 const welCfgFix = c => { const old = !c || c.ver !== 2; c = Object.assign({}, WEL_DEF, c || {}); if (old) { c.rollover = true; c.ver = 2; } return c; };
 const WEL_CATS = ['อาหาร / เครื่องดื่ม', 'กิจกรรมทีม', 'ค่ารักษาพยาบาล', 'อุปกรณ์ / ของใช้', 'ค่าเดินทาง', 'อื่น ๆ'];
 let welfare = [], welNextId = 1, welCfg = Object.assign({}, WEL_DEF), welMonth = today().slice(0, 7), welEditId = null;
-try { const d = JSON.parse(localStorage.getItem(WEL_KEY) || '[]'); if (Array.isArray(d)) welfare = d; } catch (e) {}
-try { const c = JSON.parse(localStorage.getItem(WEL_CFG_KEY) || 'null'); if (c && typeof c === 'object') welCfg = welCfgFix(c); } catch (e) {}
+try { const d = JSON.parse(lsGet(WEL_KEY) || '[]'); if (Array.isArray(d)) welfare = d; } catch (e) {}
+try { const c = JSON.parse(lsGet(WEL_CFG_KEY) || 'null'); if (c && typeof c === 'object') welCfg = welCfgFix(c); } catch (e) {}
 welNextId = Math.max(0, ...welfare.map(w => w.wid || 0)) + 1;
 function welSave() { lsSave(WEL_KEY, JSON.stringify(welfare)); }
 function welCfgSave() { lsSave(WEL_CFG_KEY, JSON.stringify(welCfg)); }

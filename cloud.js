@@ -70,8 +70,9 @@ function cloudChip() {
   if (!CLOUD.on) { el.style.display = 'none'; return; }
   const st = { ok: '☁️ ซิงก์แล้ว', saving: '☁️ กำลังบันทึก…', error: '⚠️ ยังไม่ได้บันทึก (ออฟไลน์?)', auth: '⚠️ หลุดการล็อกอิน — กดเพื่อเข้าใหม่', idle: '☁️ คลาวด์' }[CLOUD.state] || '☁️';
   el.style.display = ''; el.className = 'cloud-chip ' + (CLOUD.state === 'auth' ? 'error' : CLOUD.state);
+  if (CLOUD.maintOn) el.className += ' error';
   el.title = 'สถานะคลาวด์ / บัญชี' + (CLOUD.checked ? ' • ตรวจข้อมูลจากคลาวด์ล่าสุด ' + CLOUD.checked.toLocaleTimeString('th-TH') : '');
-  el.innerHTML = `${st}${CLOUD.user ? ` • <b>${esc(ROLE_TH[CLOUD.role] || '')}</b>` : ''}`;
+  el.innerHTML = `${CLOUD.maintOn ? "🔧 ปิดปรับปรุงอยู่ • " : ""}${st}${CLOUD.user ? ` • <b>${esc(ROLE_TH[CLOUD.role] || '')}</b>` : ''}`;
   document.body.dataset.role = CLOUD.user ? (cloudEdit() ? 'editor' : 'viewer') : '';
 }
 function cloudState(s) { CLOUD.state = s; if (s === 'ok') CLOUD.last = new Date(); cloudChip(); }
@@ -113,14 +114,62 @@ async function cloudPull(rows) {
   }
   if (changed) cloudRefreshUI();
 }
+// ── v1.38: ปิดปรับปรุงเว็บ (แถว 'maint' ในคลาวด์: { on, allow:[อีเมล] }) — ผู้ดูแลเปิด/ปิดได้จากเมนูคลาวด์ ไม่ต้องแก้โค้ด
+async function cloudMaintGet() {
+  const { data } = await CLOUD.sb.from('app_data').select('value,version').eq('key', 'maint').maybeSingle();
+  return data || null;
+}
+function cloudMaintAllowed(m) {
+  const me = ((CLOUD.user && CLOUD.user.email) || '').toLowerCase();
+  return !(m && m.value && m.value.on) || (m.value.allow || []).map(e => String(e).toLowerCase()).includes(me);
+}
+function cloudMaintShow(on) {
+  let ov = $('maint-ov');
+  if (!on) { if (ov) ov.remove(); return; }
+  if (ov) return;
+  ov = document.createElement('div'); ov.id = 'maint-ov';
+  ov.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#2a5444;color:#fff;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px';
+  ov.innerHTML = '<div style="max-width:460px"><div style="font-size:56px">🔧</div><h2 style="margin:8px 0">ปิดปรับปรุงระบบชั่วคราว</h2><p style="opacity:.9;line-height:1.6">ทีมงานกำลังตรวจสอบและกู้คืนข้อมูล กรุณารอสักครู่<br>หน้านี้จะเปิดให้ใช้งานเองเมื่อปรับปรุงเสร็จ (ไม่ต้องกดอะไร)</p><button onclick="cloudLogout()" style="margin-top:12px;padding:8px 18px;border:0;border-radius:8px;cursor:pointer">ออกจากระบบ</button></div>';
+  document.body.appendChild(ov);
+}
+// คืน true ถ้าเครื่องนี้ต้องถูกกันไว้ (ปิดปรับปรุงและอีเมลไม่อยู่ในรายชื่อที่อนุญาต)
+async function cloudMaintCheck() {
+  let m = null; try { m = await cloudMaintGet(); } catch (e) { return !!CLOUD.maint; }
+  CLOUD.maintOn = !!(m && m.value && m.value.on);
+  const block = !cloudMaintAllowed(m);
+  if (block && !CLOUD.maint) {
+    CLOUD.maint = true; Object.values(CLOUD.timers).forEach(clearTimeout); cloudMaintShow(true);
+    clearInterval(CLOUD._mt); CLOUD._mt = setInterval(cloudMaintCheck, 20000);
+  } else if (!block && CLOUD.maint) { location.reload(); }
+  return block;
+}
+async function cloudMaintToggle() {
+  try {
+    const m = await cloudMaintGet(), on = !!(m && m.value && m.value.on);
+    let value;
+    if (on) { if (!confirm('เปิดเว็บให้ทุกคนใช้งานตามปกติ?')) return; value = { on: false, allow: (m.value.allow || []) }; }
+    else {
+      const s = prompt('ปิดปรับปรุงเว็บ — อีเมลที่ยังเข้าได้ (คั่นด้วย , )', CLOUD.user.email); if (s == null) return;
+      const allow = [...new Set([CLOUD.user.email, ...s.split(/[,\s]+/)].map(e => e.trim().toLowerCase()).filter(Boolean))];
+      value = { on: true, allow, at: new Date().toISOString() };
+    }
+    const email = CLOUD.user.email;
+    const r = m ? await CLOUD.sb.from('app_data').update({ value, version: m.version + 1, updated_by: email, updated_at: new Date().toISOString() }).eq('key', 'maint').eq('version', m.version).select('version')
+                : await CLOUD.sb.from('app_data').insert({ key: 'maint', value, version: 1, updated_by: email }).select('version');
+    if (r.error) throw r.error;
+    CLOUD.maintOn = value.on; cloudChip(); closeCloud();
+    toast(value.on ? '🔧 ปิดปรับปรุงเว็บแล้ว — เข้าได้เฉพาะ ' + value.allow.join(', ') : '✅ เปิดเว็บให้ทุกคนแล้ว');
+  } catch (e) { alert('เปลี่ยนสถานะปิดปรับปรุงไม่สำเร็จ: ' + (e.message || e)); }
+}
 function cloudQueue(key) {
-  if (!CLOUD.on || !CLOUD.user || !cloudEdit()) return;
+  if (!CLOUD.on || !CLOUD.user || !cloudEdit() || CLOUD.maint) return;
   if (CLOUD.base[key] !== undefined && J(COL[key].get()) === CLOUD.base[key]) return;
   cloudState('saving'); clearTimeout(CLOUD.timers[key]); CLOUD.timers[key] = setTimeout(() => cloudPush(key), 700);
 }
 async function cloudPush(key, tries = 0) {
   if (CLOUD.busy[key]) { CLOUD.timers[key] = setTimeout(() => cloudPush(key, tries), 400); return; }
   const val = COL[key].get(), s = J(val); if (CLOUD.base[key] === s) { cloudDone(); return; }
+  if (cloudWipeGuard(key, val)) return;
   CLOUD.busy[key] = true;
   try {
     const email = CLOUD.user.email, v = CLOUD.ver[key];
@@ -133,6 +182,18 @@ async function cloudPush(key, tries = 0) {
     }
   } catch (e) { console.warn('push', key, e); if (e && e.auth) { cloudSessionLost(); return; } cloudState('error'); CLOUD.timers[key] = setTimeout(() => cloudPush(key, 0), 8000); }
   finally { CLOUD.busy[key] = false; }
+}
+// v1.38: กันข้อมูลหาย — ไม่ส่งรายการว่าง (หรือหายเกิน 80% ในครั้งเดียว) ขึ้นไปทับข้อมูลในคลาวด์ ให้โหลดของคลาวด์กลับมาแทน
+function cloudWipeGuard(key, val) {
+  if (!Array.isArray(val) || CLOUD.base[key] === undefined) return false;
+  let base; try { base = JSON.parse(CLOUD.base[key]); } catch (e) { return false; }
+  if (!Array.isArray(base)) return false;
+  const n = base.length, m = val.length;
+  if (!((m === 0 && n >= 5) || (n >= 50 && m < n * 0.2))) return false;
+  console.warn('wipe guard', key, n, '→', m);
+  COL[key].set(base); cloudRefreshUI(); cloudDone();
+  toast('🛡️ ป้องกันข้อมูลหาย: ไม่ได้ส่งการลบ ' + (n - m) + ' รายการขึ้นคลาวด์ — โหลดข้อมูลล่าสุดกลับมาแล้ว');
+  return true;
 }
 function cloudDone() { const pending = Object.keys(COL).some(k => CLOUD.base[k] !== undefined && J(COL[k].get()) !== CLOUD.base[k]); cloudState(pending ? 'saving' : 'ok'); }
 
@@ -170,6 +231,7 @@ async function cloudAfterLogin(user) {
   if (error) ({ data } = await CLOUD.sb.from('profiles').select('role,email').eq('id', user.id).maybeSingle());   // ยังไม่ได้รัน cloud-users.sql
   CLOUD.role = (data && data.role) || 'viewer'; CLOUD.name = (data && data.display_name) || ''; showLogin(false);
   if (data && data.must_change_pw) { openPwChange(true); return; }   // เข้าระบบครั้งแรกด้วยรหัสชั่วคราว → ต้องตั้งรหัสใหม่ก่อน
+  if (await cloudMaintCheck()) return;                             // v1.38: ปิดปรับปรุง → ไม่ซิงก์อะไรเลย
   cloudApplyTabs(data && data.tabs); cloudState('saving');
   try { await cloudInitialSync(); } catch (e) { console.warn(e); cloudState('error'); alert('เชื่อมต่อคลาวด์ไม่สำเร็จ: ' + (e.message || e)); return; }
   cloudStartWatch(); cloudState('ok'); cloudChip();
@@ -196,7 +258,7 @@ async function cloudInitialSync() {
 function cloudStartWatch() {
   if (CLOUD.watching) return; CLOUD.watching = true;              // v1.37: เข้าใหม่หลังหลุดล็อกอิน ไม่ต้องตั้งซ้ำ
   const fail = e => { if (e && e.auth) cloudSessionLost(); else cloudState('error'); };
-  const tick = () => { if (CLOUD.lost) return Promise.resolve(); return cloudPull().then(() => { if (CLOUD.needRefresh && !modalOpen()) cloudRefreshUI(); if (CLOUD.state === 'idle' || CLOUD.state === 'error') cloudDone(); else cloudChip(); }).catch(fail); };
+  const tick = async () => { if (CLOUD.lost || CLOUD.maint) return; if (await cloudMaintCheck()) return; return cloudPull().then(() => { if (CLOUD.needRefresh && !modalOpen()) cloudRefreshUI(); if (CLOUD.state === 'idle' || CLOUD.state === 'error') cloudDone(); else cloudChip(); }).catch(fail); };
   try { CLOUD.sb.channel('app_data_watch').on('postgres_changes', { event: '*', schema: 'public', table: 'app_data' }, () => { clearTimeout(CLOUD._rt); CLOUD._rt = setTimeout(tick, 400); }).subscribe(); } catch (e) {}
   setInterval(() => { if (!document.hidden) tick(); }, 20000);
   // กลับมาที่หน้าเว็บ (สลับแอป / เปิดฝาคอม) → เช็กการล็อกอินและดึงข้อมูลล่าสุดทันที ไม่ต้องรอรอบ 20 วินาที

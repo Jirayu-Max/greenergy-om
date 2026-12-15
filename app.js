@@ -55,7 +55,7 @@ let barChart = null, typeChart = null, statChart = null, ownerChart = null;
 // ── Storage ───────────────────────────────────────────────────
 function load() {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = lsGet(KEY);
     if (raw) { records = JSON.parse(raw).map(migrate); }
     else { records = JSON.parse(JSON.stringify(SAMPLE)).map(migrate); save(); }
   } catch(e) { records = JSON.parse(JSON.stringify(SAMPLE)).map(migrate); }
@@ -83,7 +83,7 @@ function save() { lsSave(KEY, JSON.stringify(records)); }
 
 function loadOpts() {
   try {
-    const raw = localStorage.getItem(OPT_KEY);
+    const raw = lsGet(OPT_KEY);
     if (raw) { options = JSON.parse(raw); }
     else throw 0;
   } catch(e) {
@@ -997,7 +997,7 @@ function del(id) {
 }
 
 // ── Backup / Restore ──────────────────────────────────────────
-function rawJSON(k, fb) { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? fb : v; } catch(e) { return fb; } }
+function rawJSON(k, fb) { try { const v = JSON.parse(lsGet(k)); return v == null ? fb : v; } catch(e) { return fb; } }
 function exportJSON() {
   const payload = {version:8, exported:new Date().toISOString(), records, options, projects:pjRecords,
     workplan:rawJSON(WPKEY,null), holidays:rawJSON(HDKEY,[]), planpm:ppmRecords, operatorDir: (typeof opDir!=='undefined'?opDir:null), staff, welfare, welfareCfg: welCfg, leaves};
@@ -1080,7 +1080,7 @@ function fillManaged(id, list, cur) {
 }
 function pjLoad() {
   try {
-    const raw = localStorage.getItem(PKEY);
+    const raw = lsGet(PKEY);
     if (raw) pjRecords = JSON.parse(raw);
     else pjRecords = (window.PROJECTS||[]).map((p,i)=>({pid:i+1, ...p}));
   } catch(e) { pjRecords = (window.PROJECTS||[]).map((p,i)=>({pid:i+1, ...p})); }
@@ -1513,7 +1513,7 @@ function buildWpRows() {
 }
 function wpInit() {
   try {
-    const raw = localStorage.getItem(WPKEY);
+    const raw = lsGet(WPKEY);
     if (!raw) throw 0;
     const d = JSON.parse(raw);
     wpTitle=d.title||''; wpSubtitle=d.subtitle||'Maintenance'; wpStart=d.start||''; wpEnd=d.end||''; wpRows=d.rows||[];
@@ -1662,7 +1662,7 @@ function exportWorkplanPDF() {
 }
 
 // ── Annual Holidays (วันหยุดประจำปี) ──────────────────────────
-function hdLoad() { try { const r = localStorage.getItem(HDKEY); hdRecords = r ? JSON.parse(r) : []; } catch(e) { hdRecords = []; } }
+function hdLoad() { try { const r = lsGet(HDKEY); hdRecords = r ? JSON.parse(r) : []; } catch(e) { hdRecords = []; } }
 function hdSave() { lsSave(HDKEY, JSON.stringify(hdRecords)); }
 function hdInit() { hdLoad(); $('hd-date').value = today(); }
 function renderHolidays() {
@@ -1694,7 +1694,7 @@ const PPMKEY = 'greenergy_planpm_v1';
 const PPM_MN = ['','ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
 function ppmLoad() {
   try {
-    const r = localStorage.getItem(PPMKEY);
+    const r = lsGet(PPMKEY);
     if (r) ppmRecords = JSON.parse(r);
     else ppmRecords = (window.PLANPM||[]).map((p,i)=>({pid:i+1, ...p}));
   } catch(e) { ppmRecords = (window.PLANPM||[]).map((p,i)=>({pid:i+1, ...p})); }

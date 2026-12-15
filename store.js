@@ -26,15 +26,23 @@ function lsIdxSet(k, on) {
   try { localStorage.setItem(LS_IDB_INDEX, JSON.stringify(lsIdbKeys)); } catch (e) {}
 }
 let lsWarned = false;
+// v1.38: สำเนาล่าสุดของชุดข้อมูลที่ย้ายไป IndexedDB — โค้ดที่โหลดข้อมูลซ้ำ (เช่น หลังซิงก์) อ่านผ่าน lsGet
+// (v1.36 อ่านจาก localStorage อย่างเดียว → ได้ "ว่าง" แล้วบันทึกทับ ทำให้ Plan PM ในคลาวด์หาย)
+const lsMem = {};
+function lsGet(k) {
+  const v = localStorage.getItem(k);
+  if (v != null) return v;
+  return lsMem[k] != null ? lsMem[k] : null;
+}
 // บันทึกข้อความ (JSON) ของชุดข้อมูล — คืน true ถ้าเก็บใน localStorage ได้, false ถ้าย้ายไป IndexedDB
 function lsSave(k, s) {
   try {
-    localStorage.setItem(k, s);
+    localStorage.setItem(k, s); delete lsMem[k];
     if (lsIdbKeys.includes(k)) { lsIdxSet(k, false); idbDel(k).catch(() => {}); }
     return true;
   } catch (e) {
     try { localStorage.removeItem(k); } catch (x) {}          // ลบสำเนาเก่าที่ค้าง (กันโหลดข้อมูลเก่าขึ้นมา) และคืนพื้นที่ให้ชุดอื่น
-    lsIdxSet(k, true);
+    lsMem[k] = s; lsIdxSet(k, true);
     idbPut(k, s).catch(err => console.warn('IndexedDB', k, err));
     if (!lsWarned) { lsWarned = true; console.info('พื้นที่ localStorage เต็ม → เก็บ', k, 'ใน IndexedDB แทน'); }
     return false;
@@ -46,7 +54,7 @@ async function lsHydrate(setters) {
   let n = 0;
   for (const k of lsIdbKeys.slice()) {
     if (!setters[k] || localStorage.getItem(k) != null) continue;
-    try { const s = await idbGet(k); if (typeof s === 'string' && s) { setters[k](s); n++; } } catch (e) { console.warn('hydrate', k, e); }
+    try { const s = await idbGet(k); if (typeof s === 'string' && s) { lsMem[k] = s; setters[k](s); n++; } } catch (e) { console.warn('hydrate', k, e); }
   }
   return n;
 }

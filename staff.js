@@ -10,7 +10,7 @@ function staffNorm(s) {
   s.name = [s.first, s.last].filter(Boolean).join(' ');            // ชื่อเต็มภาษาไทย (ใช้ค้นหา/เรียง)
   return s;
 }
-try { const d = JSON.parse(localStorage.getItem(STAFF_KEY) || '[]'); if (Array.isArray(d)) staff = d.map(staffNorm); } catch (e) {}
+try { const d = JSON.parse(lsGet(STAFF_KEY) || '[]'); if (Array.isArray(d)) staff = d.map(staffNorm); } catch (e) {}
 staffNextId = Math.max(0, ...staff.map(s => s.sid || 0)) + 1;
 function staffSave() { lsSave(STAFF_KEY, JSON.stringify(staff)); }
 
