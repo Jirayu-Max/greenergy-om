@@ -8,7 +8,7 @@ const LV_HALF = { '': 'เต็มวัน', am: 'ครึ่งวันเ�
 let leaves = [], lvNextId = 1, lvMonth = today().slice(0, 7), lvTeam = '', lvEditId = null;
 try { const d = JSON.parse(localStorage.getItem(LV_KEY) || '[]'); if (Array.isArray(d)) leaves = d; } catch (e) {}
 lvNextId = Math.max(0, ...leaves.map(l => l.lid || 0)) + 1;
-function lvSave() { try { localStorage.setItem(LV_KEY, JSON.stringify(leaves)); } catch (e) {} }
+function lvSave() { lsSave(LV_KEY, JSON.stringify(leaves)); }
 
 const lvAddDay = (d, n) => dfmt(dparse(d) + n * DAYMS);
 const lvWorkday = d => { const w = new Date(d + 'T00:00:00').getDay(); return w !== 0 && w !== 6 && !calHol(d); };

@@ -79,7 +79,7 @@ function migrate(r) {
   if (r.slaStatus  == null) r.slaStatus  = '';   // '' = คำนวณอัตโนมัติ
   return r;
 }
-function save() { localStorage.setItem(KEY, JSON.stringify(records)); }
+function save() { lsSave(KEY, JSON.stringify(records)); }
 
 function loadOpts() {
   try {
@@ -105,7 +105,7 @@ function loadOpts() {
   if (!Array.isArray(options.report))   options.report   = ['ยังไม่จัดทำ','อยู่ระหว่างจัดทำ','นำส่งแล้ว'];
   saveOpts();
 }
-function saveOpts() { localStorage.setItem(OPT_KEY, JSON.stringify(options)); }
+function saveOpts() { lsSave(OPT_KEY, JSON.stringify(options)); }
 
 // ── Work Order: เลขที่ใบสั่งงาน WO-YYMM-### (นับต่อเนื่องรายเดือน ใช้ร่วมกันทั้งบันทึกงานและ Plan PM&AN) ──
 function woNext(dateStr, extra) {
@@ -1088,7 +1088,7 @@ function pjLoad() {
   pjRecords = pjRecords.map(pjMigrate);
   nextPid = Math.max(0, ...pjRecords.map(p=>p.pid||0)) + 1;
 }
-function pjSave() { localStorage.setItem(PKEY, JSON.stringify(pjRecords)); }
+function pjSave() { lsSave(PKEY, JSON.stringify(pjRecords)); }
 // Copy-to-clipboard ("คัดลอกส่งต่อ") with a small toast
 function toast(msg) {
   let t = $('toast');
@@ -1663,7 +1663,7 @@ function exportWorkplanPDF() {
 
 // ── Annual Holidays (วันหยุดประจำปี) ──────────────────────────
 function hdLoad() { try { const r = localStorage.getItem(HDKEY); hdRecords = r ? JSON.parse(r) : []; } catch(e) { hdRecords = []; } }
-function hdSave() { localStorage.setItem(HDKEY, JSON.stringify(hdRecords)); }
+function hdSave() { lsSave(HDKEY, JSON.stringify(hdRecords)); }
 function hdInit() { hdLoad(); $('hd-date').value = today(); }
 function renderHolidays() {
   if (!$('hd-list')) return;
@@ -1702,7 +1702,7 @@ function ppmLoad() {
   ppmRecords.forEach(r => { if (r.year == null) r.year = r.start ? (parseInt(String(r.start).slice(0,4))||2026) : 2026; });
   ppmNextId = Math.max(0, ...ppmRecords.map(p=>p.pid||0)) + 1;
 }
-function ppmSaveStore() { if (typeof pvSubSync === "function") pvSubSync(); ppmRoundSync(); localStorage.setItem(PPMKEY, JSON.stringify(ppmRecords)); }
+function ppmSaveStore() { if (typeof pvSubSync === "function") pvSubSync(); ppmRoundSync(); lsSave(PPMKEY, JSON.stringify(ppmRecords)); }
 function ppmTypeChip(t) {
   const m = {QPM:'b-done', AN:'b-blue', PPM:'b-medium'};
   return t ? `<span class="badge ${m[t]||'b-pending'}">${esc(t)}</span>` : '<span style="color:#ccc">–</span>';

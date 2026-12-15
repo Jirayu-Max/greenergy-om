@@ -164,7 +164,7 @@ async function cloudInitialSync() {
     else if (!cloudEdit()) alert('คลาวด์ยังไม่มีข้อมูล — ให้ผู้ดูแลอัปโหลดข้อมูลก่อน');
     return;
   }
-  try { const snap = {}; Object.keys(COL).forEach(k => { snap[k] = COL[k].get(); }); localStorage.setItem('greenergy_local_before_cloud', J({ at: new Date().toISOString(), data: snap })); } catch (e) {}
+  try { const snap = {}; Object.keys(COL).forEach(k => { snap[k] = COL[k].get(); }); localStorage.removeItem('greenergy_local_before_cloud'); idbPut('greenergy_local_before_cloud', J({ at: new Date().toISOString(), data: snap })).catch(() => {}); } catch (e) {}   // v1.36: สำเนาก่อนซิงก์เก็บใน IndexedDB (ไม่กินพื้นที่ localStorage)
   Object.keys(COL).forEach(k => { if (rows[k]) applyRemote(k, rows[k]); });
   for (const k of Object.keys(COL)) { if (!rows[k] && cloudEdit() && !(k === 'flow' && CLOUD.role === 'viewer')) await cloudPush(k); }   // ชุดข้อมูลที่ยังไม่มีในคลาวด์
   cloudRefreshUI();
@@ -279,17 +279,24 @@ async function savePwChange() {
   if (CLOUD.pwForce) { CLOUD.pwForce = false; cloudAfterLogin(CLOUD.user); }
 }
 
+// ชุดข้อมูลที่เคยย้ายไป IndexedDB (เครื่องที่ localStorage เต็ม) → โหลดกลับเข้าหน้าเว็บ (v1.36)
+async function cloudHydrate() {
+  const map = { [KEY]: 'records', [PPMKEY]: 'ppm', [PKEY]: 'projects', [OPT_KEY]: 'options', [OP_KEY]: 'opdir', [STAFF_KEY]: 'staff', [LV_KEY]: 'leaves', [WEL_KEY]: 'welfare', [WEL_CFG_KEY]: 'welfareCfg', [HDKEY]: 'holidays' }, set = {};
+  Object.entries(map).forEach(([sk, ck]) => { if (COL[ck]) set[sk] = s => { const v = JSON.parse(s); if (ck === 'opdir') { COL.opdir.set(v); COL.flow.set(v); } else COL[ck].set(v); }; });
+  try { if (await lsHydrate(set)) cloudRefreshUI(); } catch (e) { console.warn('hydrate', e); }
+}
 // ── เริ่มต้น ─────────────────────────────────────────────────────
 if (CLOUD.on) {
-  Object.entries(KEYMAP).forEach(([fn, keys]) => { if (typeof window[fn] !== 'function') return; _orig[fn] = window[fn]; window[fn] = function (...a) { _orig[fn].apply(this, a); keys.forEach(cloudQueue); }; });
+  Object.entries(KEYMAP).forEach(([fn, keys]) => { if (typeof window[fn] !== 'function') return; _orig[fn] = window[fn]; window[fn] = function (...a) { try { _orig[fn].apply(this, a); } catch (e) { console.warn('local save', fn, e); } keys.forEach(cloudQueue); }; });   // v1.36: บันทึกในเครื่องพลาด ก็ยังส่งขึ้นคลาวด์
   ['piOpen', 'piApply', 'openAdd', 'openEdit', 'del', 'clearPpmSynced', 'addOpt', 'delOpt', 'importJSON', 'openAddProj', 'openEditProj', 'delProj', 'openAddPpm', 'openEditPpm', 'delPpm', 'calMove', 'calWpSet', 'calOpSet', 'woBackfill', 'woCodesOpen', 'woCodesSave', 'opSave', 'opAddPerson', 'opsNewName', 'opsDelName', 'calSendTo', 'openAddStaff', 'openEditStaff', 'saveStaff', 'delStaff', 'stImportFile', 'calHolEdit', 'calHdAdd', 'calHdDel', 'calDayOff', 'calDayOn', 'calDayOpsReset', 'calDayOpsSave', 'welOpenAdd', 'welOpenEdit', 'welSaveEntry', 'welDel', 'welCfgOpen', 'welCfgSaveForm', 'lvOpenAdd', 'lvOpenEdit', 'lvSaveEntry', 'lvDel', 'pvImport', 'pvApplyImport', 'pvSubSet', 'pvAdd', 'pjMatchOpen', 'pjMatchSave', 'ownerRenOpen', 'ownerRenSave'].forEach(n => {
     if (typeof window[n] !== 'function') return; const f = window[n];
     window[n] = function (...a) { if (!cloudEdit()) { toast('สิทธิ์ดูอย่างเดียว — ไม่สามารถแก้ไขได้'); return; } return f.apply(this, a); };
   });
   window.addEventListener('beforeunload', e => { if (Object.keys(COL).some(k => CLOUD.base[k] !== undefined && J(COL[k].get()) !== CLOUD.base[k]) && cloudEdit()) { e.preventDefault(); e.returnValue = ''; } });
   document.addEventListener('DOMContentLoaded', async () => {
+    await cloudHydrate();                                         // v1.36: ข้อมูลที่ย้ายไป IndexedDB → โหลดก่อนซิงก์
     CLOUD.sb = window.supabase.createClient(CFG.url, CFG.anonKey); cloudChip(); showLogin(true);
     $('login-pw').addEventListener('keydown', e => { if (e.key === 'Enter') cloudLogin(false); });
     const { data } = await CLOUD.sb.auth.getSession(); if (data && data.session) cloudAfterLogin(data.session.user);
   });
-} else { _orig.save = save; _orig.ppmSaveStore = ppmSaveStore; _orig.pjSave = pjSave; _orig.saveOpts = saveOpts; _orig.opSaveDir = opSaveDir; _orig.staffSave = staffSave; _orig.hdSave = hdSave; _orig.welSave = welSave; _orig.welCfgSave = welCfgSave; _orig.lvSave = lvSave; document.addEventListener('DOMContentLoaded', cloudChip); }
+} else { document.addEventListener('DOMContentLoaded', cloudHydrate); _orig.save = save; _orig.ppmSaveStore = ppmSaveStore; _orig.pjSave = pjSave; _orig.saveOpts = saveOpts; _orig.opSaveDir = opSaveDir; _orig.staffSave = staffSave; _orig.hdSave = hdSave; _orig.welSave = welSave; _orig.welCfgSave = welCfgSave; _orig.lvSave = lvSave; document.addEventListener('DOMContentLoaded', cloudChip); }

@@ -6,7 +6,7 @@ let calMonth = (() => { const d = new Date(); return new Date(d.getFullYear(), d
 // สมุดรายชื่อ Operator: อีเมลของแต่ละคน (หลายอีเมลต่อคนได้) + อีเมลผู้ส่ง (Organizer)
 let opDir = { emails: {}, organizer: '', flowUrl: '', autoSend: false, sent: {} };
 try { const d = JSON.parse(localStorage.getItem(OP_KEY) || 'null'); if (d && typeof d === 'object') opDir = Object.assign(opDir, { emails: d.emails || {}, organizer: d.organizer || '', flowUrl: d.flowUrl || '', autoSend: !!d.autoSend, sent: d.sent || {} }); } catch (e) {}
-function opSaveDir() { try { localStorage.setItem(OP_KEY, JSON.stringify(opDir)); } catch (e) {} }
+function opSaveDir() { lsSave(OP_KEY, JSON.stringify(opDir)); }
 
 const dparse = s => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ''); return m ? Date.UTC(+m[1], +m[2]-1, +m[3]) : null; };
 const dfmt = t => { const d = new Date(t); return d.getUTCFullYear() + '-' + String(d.getUTCMonth()+1).padStart(2,'0') + '-' + String(d.getUTCDate()).padStart(2,'0'); };

@@ -11,8 +11,8 @@ let welfare = [], welNextId = 1, welCfg = Object.assign({}, WEL_DEF), welMonth =
 try { const d = JSON.parse(localStorage.getItem(WEL_KEY) || '[]'); if (Array.isArray(d)) welfare = d; } catch (e) {}
 try { const c = JSON.parse(localStorage.getItem(WEL_CFG_KEY) || 'null'); if (c && typeof c === 'object') welCfg = welCfgFix(c); } catch (e) {}
 welNextId = Math.max(0, ...welfare.map(w => w.wid || 0)) + 1;
-function welSave() { try { localStorage.setItem(WEL_KEY, JSON.stringify(welfare)); } catch (e) {} }
-function welCfgSave() { try { localStorage.setItem(WEL_CFG_KEY, JSON.stringify(welCfg)); } catch (e) {} }
+function welSave() { lsSave(WEL_KEY, JSON.stringify(welfare)); }
+function welCfgSave() { lsSave(WEL_CFG_KEY, JSON.stringify(welCfg)); }
 
 const welBaht = n => (Math.round((+n || 0) * 100) / 100).toLocaleString('th-TH', { maximumFractionDigits: 2 });
 const welMonLbl = ym => { const [y, m] = ym.split('-'); return `${MONTHS[+m]} ${y}`; };

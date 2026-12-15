@@ -12,7 +12,7 @@ function staffNorm(s) {
 }
 try { const d = JSON.parse(localStorage.getItem(STAFF_KEY) || '[]'); if (Array.isArray(d)) staff = d.map(staffNorm); } catch (e) {}
 staffNextId = Math.max(0, ...staff.map(s => s.sid || 0)) + 1;
-function staffSave() { try { localStorage.setItem(STAFF_KEY, JSON.stringify(staff)); } catch (e) { alert('บันทึกในเครื่องไม่สำเร็จ (พื้นที่เต็ม?) — ลองใช้รูปที่เล็กลง'); } }
+function staffSave() { lsSave(STAFF_KEY, JSON.stringify(staff)); }
 
 // ชื่อที่ใช้ในช่อง Operator: "ชื่อจริง (ชื่อเล่น)" — ไม่แสดงนามสกุล (ยังไม่มีชื่อไทย → ใช้ชื่ออังกฤษ)
 const staffLabel = s => { const n = stT(s.first) || stT(s.firstEn), k = stT(s.nick); return n && k ? `${n} (${k})` : (n || k); };
