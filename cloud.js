@@ -68,8 +68,9 @@ const mergeCol = (key, base, local, remote) => COL[key].idKey ? mergeById(base, 
 function cloudChip() {
   const el = $('cloud-chip'); if (!el) return;
   if (!CLOUD.on) { el.style.display = 'none'; return; }
-  const st = { ok: '☁️ ซิงก์แล้ว', saving: '☁️ กำลังบันทึก…', error: '⚠️ ยังไม่ได้บันทึก (ออฟไลน์?)', idle: '☁️ คลาวด์' }[CLOUD.state] || '☁️';
-  el.style.display = ''; el.className = 'cloud-chip ' + CLOUD.state;
+  const st = { ok: '☁️ ซิงก์แล้ว', saving: '☁️ กำลังบันทึก…', error: '⚠️ ยังไม่ได้บันทึก (ออฟไลน์?)', auth: '⚠️ หลุดการล็อกอิน — กดเพื่อเข้าใหม่', idle: '☁️ คลาวด์' }[CLOUD.state] || '☁️';
+  el.style.display = ''; el.className = 'cloud-chip ' + (CLOUD.state === 'auth' ? 'error' : CLOUD.state);
+  el.title = 'สถานะคลาวด์ / บัญชี' + (CLOUD.checked ? ' • ตรวจข้อมูลจากคลาวด์ล่าสุด ' + CLOUD.checked.toLocaleTimeString('th-TH') : '');
   el.innerHTML = `${st}${CLOUD.user ? ` • <b>${esc(ROLE_TH[CLOUD.role] || '')}</b>` : ''}`;
   document.body.dataset.role = CLOUD.user ? (cloudEdit() ? 'editor' : 'viewer') : '';
 }
@@ -90,7 +91,10 @@ async function cloudFetchAll() {
 async function cloudFetchChanged() {
   const { data, error } = await CLOUD.sb.from('app_data').select('key,version');
   if (error) throw error;
-  const keys = (data || []).filter(r => COL[r.key] && r.version !== CLOUD.ver[r.key]).map(r => r.key);
+  // v1.37: การล็อกอินหลุด (โทเคนหมดอายุ) → คลาวด์คืน 0 แถวโดยไม่แจ้ง error — เดิมเว็บเข้าใจว่า "ไม่มีอะไรเปลี่ยน" แต่ยังขึ้น ซิงก์แล้ว
+  if (!(data || []).length && Object.keys(CLOUD.ver).length) throw Object.assign(new Error('หลุดการล็อกอิน'), { auth: true });
+  CLOUD.checked = new Date();
+  const keys =(data || []).filter(r => COL[r.key] && r.version !== CLOUD.ver[r.key]).map(r => r.key);
   if (!keys.length) return {};
   const res = await CLOUD.sb.from('app_data').select('key,value,version').in('key', keys);
   if (res.error) throw res.error; return Object.fromEntries((res.data || []).map(r => [r.key, r]));
@@ -127,7 +131,7 @@ async function cloudPush(key, tries = 0) {
     else {                                                        // ชนกับคนอื่น → ดึงล่าสุดมารวม (cloudPull จะคิวบันทึกซ้ำให้เอง)
       CLOUD.busy[key] = false; await cloudPull(await cloudFetchChanged()); return;
     }
-  } catch (e) { console.warn('push', key, e); cloudState('error'); CLOUD.timers[key] = setTimeout(() => cloudPush(key, 0), 8000); }
+  } catch (e) { console.warn('push', key, e); if (e && e.auth) { cloudSessionLost(); return; } cloudState('error'); CLOUD.timers[key] = setTimeout(() => cloudPush(key, 0), 8000); }
   finally { CLOUD.busy[key] = false; }
 }
 function cloudDone() { const pending = Object.keys(COL).some(k => CLOUD.base[k] !== undefined && J(COL[k].get()) !== CLOUD.base[k]); cloudState(pending ? 'saving' : 'ok'); }
@@ -146,9 +150,22 @@ async function cloudLogin(signup) {
   if (signup) loginMsg('สมัครสำเร็จ (สิทธิ์เริ่มต้น: ดูอย่างเดียว)');
   if (r.data.session) cloudAfterLogin(r.data.session.user);
 }
-async function cloudLogout() { await CLOUD.sb.auth.signOut(); location.reload(); }
+async function cloudLogout() { CLOUD.loggingOut = true; await CLOUD.sb.auth.signOut(); location.reload(); }
+// v1.37: การล็อกอินหมดอายุระหว่างใช้งาน → ลองต่ออายุเอง ถ้าไม่ได้ ขึ้นหน้าล็อกอิน (งานที่แก้ค้างไว้ยังอยู่ จะซิงก์ให้หลังเข้าใหม่)
+async function cloudSessionLost() {
+  if (!CLOUD.user || CLOUD.loggingOut || CLOUD.lost) return;
+  CLOUD.lost = true;
+  try {
+    const { data } = await CLOUD.sb.auth.refreshSession();
+    if (data && data.session) { CLOUD.lost = false; await cloudPull(); Object.keys(COL).forEach(cloudQueue); cloudDone(); return; }
+  } catch (e) { console.warn('refresh', e); }
+  cloudState('auth');
+  loginMsg('การเข้าสู่ระบบหมดอายุ — กรุณาเข้าสู่ระบบอีกครั้ง (งานที่แก้ไว้ยังอยู่ จะซิงก์ให้หลังเข้าสู่ระบบ)', true);
+  if (CLOUD.user.email && $('login-email') && !$('login-email').value) $('login-email').value = CLOUD.user.email;
+  showLogin(true);
+}
 async function cloudAfterLogin(user) {
-  CLOUD.user = user;
+  CLOUD.user = user; CLOUD.lost = false;
   let { data, error } = await CLOUD.sb.from('profiles').select('role,email,tabs,must_change_pw,display_name').eq('id', user.id).maybeSingle();
   if (error) ({ data } = await CLOUD.sb.from('profiles').select('role,email').eq('id', user.id).maybeSingle());   // ยังไม่ได้รัน cloud-users.sql
   CLOUD.role = (data && data.role) || 'viewer'; CLOUD.name = (data && data.display_name) || ''; showLogin(false);
@@ -165,24 +182,41 @@ async function cloudInitialSync() {
     return;
   }
   try { const snap = {}; Object.keys(COL).forEach(k => { snap[k] = COL[k].get(); }); localStorage.removeItem('greenergy_local_before_cloud'); idbPut('greenergy_local_before_cloud', J({ at: new Date().toISOString(), data: snap })).catch(() => {}); } catch (e) {}   // v1.36: สำเนาก่อนซิงก์เก็บใน IndexedDB (ไม่กินพื้นที่ localStorage)
-  Object.keys(COL).forEach(k => { if (rows[k]) applyRemote(k, rows[k]); });
+  Object.keys(COL).forEach(k => {
+    if (!rows[k]) return;
+    const local = COL[k].get();
+    if (CLOUD.base[k] !== undefined && J(local) !== CLOUD.base[k] && cloudEdit()) {   // v1.37: เข้าใหม่หลังหลุดล็อกอิน → รวมงานที่แก้ค้างไว้กับข้อมูลล่าสุด (ไม่ทับทิ้ง)
+      const merged = mergeCol(k, JSON.parse(CLOUD.base[k]), local, rows[k].value);
+      COL[k].set(merged); CLOUD.base[k] = J(rows[k].value); CLOUD.ver[k] = rows[k].version; cloudQueue(k);
+    } else applyRemote(k, rows[k]);
+  });
   for (const k of Object.keys(COL)) { if (!rows[k] && cloudEdit() && !(k === 'flow' && CLOUD.role === 'viewer')) await cloudPush(k); }   // ชุดข้อมูลที่ยังไม่มีในคลาวด์
   cloudRefreshUI();
 }
 function cloudStartWatch() {
-  try { CLOUD.sb.channel('app_data_watch').on('postgres_changes', { event: '*', schema: 'public', table: 'app_data' }, () => { clearTimeout(CLOUD._rt); CLOUD._rt = setTimeout(() => cloudPull().catch(() => {}), 400); }).subscribe(); } catch (e) {}
-  setInterval(() => { if (!document.hidden) cloudPull().then(() => { if (CLOUD.needRefresh && !modalOpen()) cloudRefreshUI(); if (CLOUD.state === 'idle') cloudState('ok'); }).catch(() => cloudState('error')); }, 20000);
+  if (CLOUD.watching) return; CLOUD.watching = true;              // v1.37: เข้าใหม่หลังหลุดล็อกอิน ไม่ต้องตั้งซ้ำ
+  const fail = e => { if (e && e.auth) cloudSessionLost(); else cloudState('error'); };
+  const tick = () => { if (CLOUD.lost) return Promise.resolve(); return cloudPull().then(() => { if (CLOUD.needRefresh && !modalOpen()) cloudRefreshUI(); if (CLOUD.state === 'idle' || CLOUD.state === 'error') cloudDone(); else cloudChip(); }).catch(fail); };
+  try { CLOUD.sb.channel('app_data_watch').on('postgres_changes', { event: '*', schema: 'public', table: 'app_data' }, () => { clearTimeout(CLOUD._rt); CLOUD._rt = setTimeout(tick, 400); }).subscribe(); } catch (e) {}
+  setInterval(() => { if (!document.hidden) tick(); }, 20000);
+  // กลับมาที่หน้าเว็บ (สลับแอป / เปิดฝาคอม) → เช็กการล็อกอินและดึงข้อมูลล่าสุดทันที ไม่ต้องรอรอบ 20 วินาที
+  document.addEventListener('visibilitychange', async () => {
+    if (document.hidden || !CLOUD.user || CLOUD.lost) return;
+    try { const { data } = await CLOUD.sb.auth.getSession(); if (!data || !data.session) { cloudSessionLost(); return; } } catch (e) {}
+    tick();
+  });
+  try { CLOUD.sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT' && CLOUD.user && !CLOUD.loggingOut) cloudSessionLost(); }); } catch (e) {}
 }
 
 // ── เมนูคลาวด์ / จัดการผู้ใช้ ──────────────────────────────────────
 function openCloud() {
-  if (!CLOUD.user) { showLogin(true); return; }
-  $('cloud-info').innerHTML = `<div class="ci-row"><span>บัญชี</span><b>${esc(CLOUD.user.email)}</b></div><div class="ci-row"><span>สิทธิ์</span><b>${esc(ROLE_TH[CLOUD.role])}</b></div><div class="ci-row"><span>ซิงก์ล่าสุด</span><b>${CLOUD.last ? CLOUD.last.toLocaleTimeString('th-TH') : '-'}</b></div>
+  if (!CLOUD.user || CLOUD.lost) { showLogin(true); return; }
+  $('cloud-info').innerHTML = `<div class="ci-row"><span>บัญชี</span><b>${esc(CLOUD.user.email)}</b></div><div class="ci-row"><span>สิทธิ์</span><b>${esc(ROLE_TH[CLOUD.role])}</b></div><div class="ci-row"><span>ซิงก์ล่าสุด</span><b>${CLOUD.last ? CLOUD.last.toLocaleTimeString('th-TH') : '-'}</b></div><div class="ci-row"><span>ตรวจข้อมูลจากคลาวด์ล่าสุด</span><b>${CLOUD.checked ? CLOUD.checked.toLocaleTimeString('th-TH') : '-'}</b></div>
     ${cloudEdit() ? '' : '<div class="op-warn">คุณมีสิทธิ์ดูอย่างเดียว — ปุ่มเพิ่ม/แก้ไข/ลบถูกปิดไว้ ขอสิทธิ์แก้ไขได้จากผู้ดูแลระบบ</div>'}`;
   $('cloud-admin').style.display = CLOUD.role === 'admin' ? '' : 'none'; $('cloud-modal').classList.add('open');
 }
 function closeCloud() { $('cloud-modal').classList.remove('open'); }
-async function cloudSyncNow() { try { cloudState('saving'); await cloudPull(); for (const k of Object.keys(COL)) await cloudPush(k); cloudState('ok'); toast('ซิงก์แล้ว'); closeCloud(); } catch (e) { cloudState('error'); alert('ซิงก์ไม่สำเร็จ: ' + e.message); } }
+async function cloudSyncNow() { try { cloudState('saving'); await cloudPull(); for (const k of Object.keys(COL)) await cloudPush(k); cloudDone(); toast('ซิงก์แล้ว'); closeCloud(); } catch (e) { if (e && e.auth) { closeCloud(); cloudSessionLost(); return; } cloudState('error'); alert('ซิงก์ไม่สำเร็จ: ' + e.message); } }
 async function cloudForceUpload() {
   if (CLOUD.role !== 'admin') return;
   if (!confirm('อัปโหลดข้อมูลของเครื่องนี้ทับข้อมูลกลางในคลาวด์?\n(เวอร์ชันเดิมยังเก็บอยู่ในประวัติ app_data_history)')) return;
