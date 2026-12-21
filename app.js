@@ -1933,6 +1933,10 @@ function renderPlanPM() {
   $('ppm-budget').textContent = '฿' + Math.round(rows.reduce((s,r)=>s+(r.budget||0),0)).toLocaleString();
   $('ppm-count').textContent  = rows.length + ' รายการ';
   const rmap = ppmRoundMap();
+  // v1.40: เรียงตามปี → เดือน → โครงการ → QPM ก่อน AN → Round (ครั้งที่) → Activity — ตรวจสอบและดูง่าย
+  const tOrd = t => t === 'QPM' ? 0 : t === 'AN' ? 1 : 2;
+  rows.sort((a, b) => (+a.year || 0) - (+b.year || 0) || (+a.month || 0) - (+b.month || 0) || pmProj(a.plant).localeCompare(pmProj(b.plant), 'th')
+    || tOrd(a.type) - tOrd(b.type) || (parseInt(a.round) || 0) - (parseInt(b.round) || 0) || String(a.activity || '').localeCompare(String(b.activity || '')) || a.pid - b.pid);
   $('ppm-tbody').innerHTML = rows.length ? rows.map((r,i) => `
     <tr class="row-click" onclick="rowEdit(event,'ppm',${r.pid})" title="คลิกเพื่อแก้ไข">
       <td style="text-align:center;white-space:nowrap">${ppmMonthTxt(r)}</td>
