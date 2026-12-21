@@ -114,7 +114,7 @@ function pvRender() {
       <td style="font-weight:600" title="${esc(r.plant)}">${esc(pmProj(r.plant))}</td><td class="nw">${woCell(r.workOrder)}</td>
       <td class="r">${r.capacity ? (+r.capacity).toFixed(4) : '-'}</td><td>${esc(r.owner) || '-'}</td><td>${esc(r.activity) || '-'}${r.pmGuess ? ' <small class="pv-warn" title="ไฟล์ PM Plan ไม่ได้ระบายช่องแผนของปีนี้ — ระบบเติมให้ โดยใช้สัปดาห์เดียวกับปีใกล้เคียง">≈ ไม่มีแผนในไฟล์</small>' : ''}</td>
       <td class="c">${ppmTypeChip(r.type)}</td><td class="c nw">${esc(rmap.get(r.pid))}</td>
-      <td class="nw">${esc(r.start) || '-'}</td><td class="nw">${esc(r.end) || '-'}</td><td class="c">${r.days || '-'}</td>
+      <td class="nw">${esc(r.start) || '-'}</td><td class="nw">${r.start && r.end ? esc(r.end) : '-'}</td><td class="c">${r.days || '-'}</td>
       <td style="min-width:120px">${progBar(Math.round((r.progress || 0) * 100))}</td><td><span class="pv-st ${st.k}">${st.th}</span></td></tr>`;
     if (open && has) {
       const nd = r.subs.filter(pvSubDone).length;

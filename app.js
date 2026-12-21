@@ -412,7 +412,7 @@ function renderDashboard() {
 // ── Work Log ──────────────────────────────────────────────────
 // ── Multi-select dropdown (checkbox) ──────────────────────────
 const MS = {};
-function msSet(id, items, selArr) {
+function msSet(id, items, selArr, lab) {   // lab: ฟังก์ชันแปลงค่าเป็นข้อความที่แสดง (เช่น ชื่อโครงการ → Ref.code)
   const el = $(id); if (!el) return;
   if (!MS[id]) {
     MS[id] = {};
@@ -427,23 +427,23 @@ function msSet(id, items, selArr) {
       msRender(id); renderWorkLog();
     });
   }
-  MS[id].items = items; MS[id].sel = selArr;
+  MS[id].items = items; MS[id].sel = selArr; MS[id].lab = lab || (v => v);
   selArr.splice(0, selArr.length, ...selArr.filter(v => items.includes(v)));
   msRender(id);
 }
 function msRender(id) {
   const m = MS[id], el = $(id), sel = m.sel;
-  const txt = !sel.length ? 'ทั้งหมด' : sel.length === 1 ? sel[0] : `เลือก ${sel.length} รายการ`;
+  const txt = !sel.length ? 'ทั้งหมด' : sel.length === 1 ? m.lab(sel[0]) : `เลือก ${sel.length} รายการ`;
   el.innerHTML = `<button type="button" class="ms-btn${sel.length?' has':''}"><span>${esc(txt)}</span><i>▾</i></button>
     <div class="ms-panel"><div class="ms-head"><span>เลือกได้หลายรายการ</span><a class="ms-clear">ล้าง</a></div>
-    ${m.items.map((v,i)=>`<label class="ms-opt"><input type="checkbox" data-i="${i}"${sel.includes(v)?' checked':''}><span>${esc(v)}</span></label>`).join('') || '<div class="ms-empty">ไม่มีรายการ</div>'}</div>`;
+    ${m.items.map((v,i)=>`<label class="ms-opt"><input type="checkbox" data-i="${i}"${sel.includes(v)?' checked':''}><span title="${esc(v)}">${esc(m.lab(v))}</span></label>`).join('') || '<div class="ms-empty">ไม่มีรายการ</div>'}</div>`;
 }
 document.addEventListener('click', e => { if (!e.target.closest('.ms')) document.querySelectorAll('.ms.open').forEach(x => x.classList.remove('open')); });
 function refreshTypeFilter()  { msSet('f-type',   typesList(), fType); }
 function refreshOwnerFilter() { msSet('f-ownerf', uniq([...(options.owner||[]), ...records.map(r=>r.owner)]), fOwner); }
 function filtered() {
   return records.filter(r => {
-    if (srch   && !JSON.stringify(r).toLowerCase().includes(srch.toLowerCase())) return false;
+    if (srch   && !(JSON.stringify(r) + ' ' + cmProj(r.project)).toLowerCase().includes(srch.toLowerCase())) return false;
     if (fType.length  && !fType.includes(r.typeOfWork))      return false;
     if (fStat.length  && !fStat.includes(r.status))          return false;
     if (fPrio.length  && !fPrio.includes(r.priority))        return false;
@@ -461,7 +461,8 @@ function refreshProjectFilter() {
   const seen = new Set(), names = [];
   (pjRecords||[]).forEach(p => { if (p.name && !seen.has(p.name)) { seen.add(p.name); names.push(p.name); } });
   (options.project||[]).forEach(n => { if (n && !seen.has(n)) { seen.add(n); names.push(n); } });
-  msSet('f-projectf', names, fProject);
+  names.sort((a, b) => cmProj(a).localeCompare(cmProj(b), 'th'));
+  msSet('f-projectf', names, fProject, cmProj);   // v1.39: แสดงเป็น Ref.code (ERP)
 }
 function msInitAll() {
   msSet('f-stat', ['เสร็จแล้ว','กำลังดำเนินการ','รอดำเนินการ'], fStat);
@@ -1789,6 +1790,7 @@ function ppmRefreshField(field, originId, originVal) {   // อัปเดต�
 }
 function ppmCalcEnd(k) {
   const s = $('pp-start-' + k).value, d = +$('pp-days-' + k).value;
+  if (!s) { $('pp-end-' + k).value = '-'; return; }   // v1.39: ไม่มีวัน Start → END เป็น -
   if (s && d>0) { const dt = new Date(s); dt.setDate(dt.getDate()+d-1); $('pp-end-' + k).value = isoOf(dt); }
 }
 function ppmNorm(x) { return String(x||'').replace(/\s+/g,' ').trim().toLowerCase(); }
@@ -1830,7 +1832,7 @@ function ppmRowHtml(k) {
       ${g('เดือน', `<select id="pp-month-${k}">${months}</select>`)}
       ${g('Start', `<input type="date" id="pp-start-${k}" onchange="ppmCalcEnd(${k})">`)}
       ${g('Days', `<input type="number" id="pp-days-${k}" min="0" placeholder="จำนวนวัน" onchange="ppmCalcEnd(${k})">`)}
-      ${g('END <span class="lbl-hint">(Start + Days)</span>', `<input type="date" id="pp-end-${k}" readonly style="background:#f1efe9">`)}
+      ${g('END <span class="lbl-hint">(Start + Days)</span>', `<input type="text" id="pp-end-${k}" value="-" readonly style="background:#f1efe9">`)}
       ${g('BOQ (฿) <span class="lbl-hint">(เชื่อมจาก Project list OM)</span>', `<input type="number" id="pp-budget-${k}" min="0" step="0.01" oninput="this.dataset.auto='';ppmAutofillBOQ(${k})"><div class="boq-hint" id="pp-boqhint-${k}"></div>`)}
       ${g('Actual (฿)', `<input type="number" id="pp-actual-${k}" min="0" step="0.01">`)}
       ${g('Progress (%)', `<input type="number" id="pp-progress-${k}" min="0" max="100" placeholder="0–100" oninput="ppmProgChange(${k})">`)}
@@ -1863,7 +1865,7 @@ function ppmAddRow(rec) {
   if (rec) {
     $('pp-wo-' + k).value = rec.workOrder || '';
     $('pp-round-' + k).value = rec.round ? rec.round + (rec.roundTotal ? '/' + rec.roundTotal : '') : ''; $('pp-start-' + k).value = rec.start || ''; $('pp-days-' + k).value = rec.days ?? '';
-    $('pp-end-' + k).value = rec.end || ''; $('pp-budget-' + k).value = rec.budget ?? ''; $('pp-actual-' + k).value = rec.actual ?? '';
+    $('pp-end-' + k).value = rec.start && rec.end ? rec.end : '-'; $('pp-budget-' + k).value = rec.budget ?? ''; $('pp-actual-' + k).value = rec.actual ?? '';
     $('pp-progress-' + k).value = Math.round((rec.progress||0)*100); $('pp-remark-' + k).value = rec.remark || '';
   } else { $('pp-progress-' + k).value = 0; }
   ppmAutofillBOQ(k);
@@ -1889,7 +1891,7 @@ function ppmProjectChange(el) {
 }
 function ppmFiltered() {
   return ppmRecords.filter(r => {
-    if (ppmSrch     && !JSON.stringify(r).toLowerCase().includes(ppmSrch.toLowerCase())) return false;
+    if (ppmSrch     && !(JSON.stringify(r) + ' ' + pmProj(r.plant)).toLowerCase().includes(ppmSrch.toLowerCase())) return false;
     if (ppmYear     && r.year  !== +ppmYear)  return false;
     if (ppmMonth    && r.month !== +ppmMonth) return false;
     if (ppmType     && r.type  !== ppmType)   return false;
@@ -1943,7 +1945,7 @@ function renderPlanPM() {
       <td style="text-align:center">${ppmTypeChip(r.type)}</td>
       <td style="text-align:center;white-space:nowrap">${esc(rmap.get(r.pid))}</td>
       <td style="white-space:nowrap">${esc(r.start)||'-'}</td>
-      <td style="white-space:nowrap">${esc(r.end)||'-'}</td>
+      <td style="white-space:nowrap">${r.start && r.end ? esc(r.end) : '-'}</td>
       <td style="text-align:center">${r.days||'-'}</td>
       <td style="text-align:right">${r.budget?Math.round(r.budget).toLocaleString():'-'}</td>
       <td style="text-align:right">${r.actual?Math.round(r.actual).toLocaleString():'-'}</td>
@@ -2098,7 +2100,7 @@ function savePpm() {
       owner, activity: actCanon(v('pp-activity')), type: v('pp-type').trim()||'QPM', round: v('pp-round').trim(),
       budget: numOr(v('pp-budget'))||0, actual: numOr(v('pp-actual'))||0,
       progress: Math.max(0, Math.min(100, +v('pp-progress')||0))/100,
-      start: v('pp-start'), end: v('pp-end'), days: numOr(v('pp-days'))||0,
+      start: v('pp-start'), end: v('pp-start') && /^\d{4}-\d\d-\d\d$/.test(v('pp-end')) ? v('pp-end') : '', days: numOr(v('pp-days'))||0,
       team: v('pp-team').trim(), operators: opsGet('pp-ops-' + k), operator: opsGet('pp-ops-' + k).join(', '), remark: v('pp-remark').trim(),
       ptype: $('pp-ptype').value.trim(), region: $('pp-region').value.trim(), province: $('pp-province').value.trim(),
       status: v('pp-status'),
