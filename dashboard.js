@@ -105,116 +105,136 @@ function goWorklogFilter(opts) {          // ไปหน้าบันทึ�
   $('wl-from').value = fFrom; $('wl-to').value = fTo;
   switchTab('worklog'); msInitAll(); renderWorkLog();
 }
-const hbar = (v, mx, cls) => `<div class="hb"><i class="${cls || ''}" style="width:${mx ? Math.max(v ? 4 : 0, v / mx * 100) : 0}%"></i></div>`;
-const avgDays = list => { const a = list.filter(r => r.finish && wlIn(r)).map(r => daysBetween(wlIn(r), r.finish)); return a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length * 10) / 10 : null; };
+const hbar = (v, mx, cls) => `<div class="hb"><i class="${cls || ''}" style="width:${mx ? Math.max(v ? 3 : 0, v / mx * 100) : 0}%"></i></div>`;
+// เฉลี่ยวันตั้งแต่รับเรื่องถึงเสร็จ (ไม่นับงานที่วันเสร็จอยู่ก่อนวันรับเรื่อง เพราะลงวันที่ผิด)
+const avgDays = list => { const a = list.filter(r => r.finish && wlIn(r)).map(r => daysBetween(wlIn(r), r.finish)).filter(d => d >= 0); return a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length * 10) / 10 : null; };
+// สีกราฟ (ตรวจแล้วแยกออกได้สำหรับคนตาบอดสี): เข้า = น้ำเงิน • เสร็จ = เขียว • ค้าง = ส้มแดง • เลื่อน = เหลือง
+const DX_C = { inc: '#2E6DB4', done: '#2F8F63', open: '#D9542C', post: '#E0A021' };
+function dxSpark(vals, color) {           // เส้นแนวโน้มย่อในการ์ด (จุดท้าย = ค่าล่าสุด)
+  if (vals.length < 2) return '';
+  const mx = Math.max(1, ...vals), w = 120, h = 30, x = i => 1 + i * (w - 6) / (vals.length - 1), y = v => h - 4 - v / mx * (h - 9), n = vals.length - 1;
+  return `<svg class="dx-spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="xMinYMax meet" aria-hidden="true"><polyline points="${vals.map((v, i) => x(i).toFixed(1) + ',' + y(v).toFixed(1)).join(' ')}" fill="none" stroke="${color}" stroke-opacity=".5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${x(n)}" cy="${y(vals[n])}" r="3.5" fill="${color}" stroke="#fff" stroke-width="1.5"/></svg>`;
+}
+const dxPct = (a, b) => b ? Math.round(a / b * 100) : null;
+const dxPv = v => v == null ? '–' : v + '%';
+const dxTable = (id, head, rows) => `<details class="dx-tv"><summary>ดูเป็นตาราง</summary><div class="table-wrap"><table class="dx-t" id="${id}"><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
+const dxLegend = a => `<div class="dx-lg">${a.map(([n, c, line]) => `<span><i class="${line ? 'ln' : ''}" style="background:${c}"></i>${n}</span>`).join('')}</div>`;
+const dxJs = v => esc(JSON.stringify(v)).replace(/"/g, '&quot;');
 
 function renderExec() {
   const root = $('exec-root'); if (!root) return;
-  $('exec-periods').innerHTML = DASH_PERIODS.map(([k, l]) => `<button class="pbtn${dashPeriod === k ? ' on' : ''}" onclick="dashSetPeriod('${k}')">${l}</button>`).join('');
-  const R = dashRange(), t0 = today();
-  const cur = wlMetrics(R.from, R.to), prv = R.prev ? wlMetrics(R.prev.from, R.prev.to) : null;
-  const inc = cur.incoming.length, res = cur.resolved.length, bl = cur.backlog.length;
-  const rate = inc ? Math.round(res / inc * 100) : null;
-  const blCarry = cur.backlog.filter(r => wlIn(r) < R.from).length;
+  $('exec-periods').innerHTML = DASH_PERIODS.map(([k, l]) => `<button type="button" class="pbtn${dashPeriod === k ? ' on' : ''}" aria-pressed="${dashPeriod === k}" onclick="dashSetPeriod('${k}')">${l}</button>`).join('');
+  const R = dashRange(), t0 = today(), pool = wlPool(), B = dashBuckets(R.from, R.to);
+  const cur = wlMetrics(R.from, R.to), p0 = R.prev ? wlMetrics(R.prev.from, R.prev.to) : null;
+  const prv = p0 && p0.incoming.length + p0.resolved.length + p0.backlog.length ? p0 : null;      // ช่วงก่อนไม่มีข้อมูล → ไม่เทียบ
+  const inc = cur.incoming.length, res = cur.resolved.length, bl = cur.backlog.length, rate = dxPct(res, inc);
+  const age = r => wlIn(r) ? daysBetween(wlIn(r), R.to) : null;
+  const blSla = cur.backlog.filter(r => slaEffective(r) === SLA_BREACH).length, blOld = cur.backlog.filter(r => age(r) > 30).length;
   const blIn = cur.backlog.filter(r => r.status === 'กำลังดำเนินการ').length, blPend = cur.backlog.filter(r => r.status === 'รอดำเนินการ').length;
-  const blSla = cur.backlog.filter(r => slaEffective(r) === SLA_BREACH).length;
-  const blOld = cur.backlog.filter(r => daysBetween(wlIn(r), R.to) > 30).length;
-  const slaMet = cur.resolved.filter(r => slaEffective(r) === SLA_MET).length, slaBr = cur.resolved.filter(r => slaEffective(r) === SLA_BREACH).length;
-  const sla = slaMet + slaBr ? Math.round(slaMet / (slaMet + slaBr) * 100) : null;
+  const blCarry = cur.backlog.filter(r => wlIn(r) < R.from).length;
+  const slaMet = cur.resolved.filter(r => slaEffective(r) === SLA_MET).length, slaAll = slaMet + cur.resolved.filter(r => slaEffective(r) === SLA_BREACH).length, sla = dxPct(slaMet, slaAll);
 
-  const pmList = (ppmRecords || []).filter(r => r.type !== 'AN'), anList = (ppmRecords || []).filter(r => r.type === 'AN');
-  const PM = pmMetrics(pmList, R.from, R.to), AN = pmMetrics(anList, R.from, R.to);
-  const ALL = pmMetrics(ppmRecords || [], R.from, R.to);
+  const all = ppmRecords || [], pmList = all.filter(r => r.type !== 'AN'), anList = all.filter(r => r.type === 'AN');
+  const PM = pmMetrics(pmList, R.from, R.to), AN = pmMetrics(anList, R.from, R.to), ALL = pmMetrics(all, R.from, R.to);
   const next30 = g => g.filter(r => r.start > t0 && r.start <= addDays(t0, 30) && !ppmDone(r) && !ppmPost(r)).length;
-
-  const big = (cls, ico, lbl, val, sub, extra, onclick) => `<div class="ecard ${cls}"${onclick ? ` onclick="${onclick}" style="cursor:pointer" title="คลิกเพื่อดูรายการ"` : ''}><div class="ec-l">${ico} ${lbl}</div><div class="ec-v">${val}</div><div class="ec-s">${sub}</div>${extra ? `<div class="ec-x">${extra}</div>` : ''}</div>`;
-  const pmCard = (title, ico, m, cls) => {
-    const base = m.planned.length, pr = base ? Math.round(m.done.length / base * 100) : null;
-    return `<div class="pmcard ${cls}"><div class="pm-h">${ico} ${title} <span class="pm-r ${rateCls(pr)}">${pr == null ? '–' : pr + '%'} เสร็จตามแผน</span></div>
-      <div class="pm-grid"><div><b>${base}</b><span>📥 แผน / เข้ามา</span></div><div class="g"><b>${m.done.length}</b><span>✅ ดำเนินการแล้ว</span></div><div class="o"><b>${m.post.length}</b><span>🔁 เลื่อน</span></div><div class="r"><b>${m.open.length}</b><span>⏳ ค้างสะสม</span></div></div>
-      <div class="pm-bar"><i class="g" style="width:${base ? m.done.length / base * 100 : 0}%"></i><i class="o" style="width:${base ? m.post.length / base * 100 : 0}%"></i></div>
-      <div class="pm-f">⚠️ เลยกำหนด <b>${m.overdue.length}</b> งาน • ค้างมาจากก่อนช่วงนี้ <b>${m.carry.length}</b> งาน</div></div>`;
-  };
-
-  // รายการที่ต้องติดตาม
-  const prioW = { High: 0, Medium: 1, Low: 2 };
-  const topWl = [...cur.backlog].sort((a, b) => (prioW[a.priority] ?? 1) - (prioW[b.priority] ?? 1) || a.date.localeCompare(b.date)).slice(0, 6);
-  const topPm = [...ALL.overdue].sort((a, b) => ppmDue(a).localeCompare(ppmDue(b))).slice(0, 6);
   const omExp = [], omSoon = [];
-  (pjRecords || []).forEach(p => { const d = pjDate(p.stopOM); if (!d) return; const left = Math.round((d - new Date(t0 + 'T00:00:00')) / DAYMS); if (left < 0) omExp.push(p); else if (left <= 90) omSoon.push(p); });
+  (pjRecords || []).forEach(p => { const d = pjDate(p.stopOM); if (!d) return; const left = Math.round((d - new Date(t0 + 'T00:00:00')) / DAYMS); if (left < 0) omExp.push(p); else if (left <= 90) omSoon.push({ p, left }); });
+  omSoon.sort((a, b) => a.left - b.left); omExp.sort((a, b) => pjDate(b.stopOM) - pjDate(a.stopOM));
 
-  // ── แยกตาม Type of work ───────────────────────────────────────────
+  // ข้อมูลรายช่วงของกราฟ
+  const cnt = (f, b) => pool.filter(r => { const x = f(r); return x && x >= b.s && x <= b.e; }).length, inB = (r, b) => r.start && r.start >= b.s && r.start <= b.e;
+  const sIn = B.map(b => cnt(wlIn, b)), sRes = B.map(b => cnt(wlDoneAt, b)), sBl = B.map(b => wlMetrics(b.s, b.e).backlog.length);
+  const pD = B.map(b => all.filter(r => inB(r, b) && ppmDone(r)).length), pP = B.map(b => all.filter(r => inB(r, b) && ppmPost(r)).length), pO = B.map((b, i) => all.filter(r => inB(r, b)).length - pD[i] - pP[i]);
+
+  // ── การ์ดตัวเลขหลัก ──
+  const tile = (lbl, val, sub, foot, go) => `<div class="dx-k${go ? ' go' : ''}"${go ? ` role="button" tabindex="0" onclick="${go}" onkeydown="if(event.key==='Enter')this.click()"` : ''}><div class="dx-kl">${lbl}</div><div class="dx-kv">${val}</div><div class="dx-ks">${sub}</div><div class="dx-kf">${foot}</div></div>`;
+  const meter = v => `<div class="dx-m ${rateCls(v)}"><i style="width:${Math.min(100, v || 0)}%"></i></div>`;
+  const dl = (c, k, up) => prv ? '<br>' + dDelta(c, prv[k].length, up) : '';
+  const kpis = tile('งานซ่อมเข้ามา', inc, 'Corrective maintenance ในช่วงนี้' + dl(inc, 'incoming', null), dxSpark(sIn, DX_C.inc), 'goWorklogFilter({})')
+    + tile('แก้ไขแล้ว', res, `ปิดงานได้ ${dxPv(rate)} ของงานที่เข้ามา` + dl(res, 'resolved', true), dxSpark(sRes, DX_C.done))
+    + tile('งานซ่อมค้าง', bl, `กำลังทำ ${blIn} • รอดำเนินการ ${blPend}` + dl(bl, 'backlog', false), dxSpark(sBl, DX_C.open), 'goWorklogBacklog()')
+    + tile('SLA ทันกำหนด', dxPv(sla), slaAll ? `ทัน ${slaMet} จาก ${slaAll} งานที่กำหนด SLA` : 'ไม่มีงานที่กำหนด SLA', meter(sla))
+    + tile('PM เสร็จตามแผน', dxPv(dxPct(PM.done.length, PM.planned.length)), `เสร็จ ${PM.done.length} จาก ${PM.planned.length} งาน`, meter(dxPct(PM.done.length, PM.planned.length)), "switchTab('planpm')")
+    + tile('AN เสร็จตามแผน', dxPv(dxPct(AN.done.length, AN.planned.length)), `เสร็จ ${AN.done.length} จาก ${AN.planned.length} งาน`, meter(dxPct(AN.done.length, AN.planned.length)), "switchTab('planpm')");
+
+  // ── แถบสิ่งที่ต้องติดตาม ──
+  const at = (n, lbl, cls, go) => `<button type="button" class="${n ? cls : 'ok'}" onclick="${go}"><b>${n}</b><span>${lbl}</span></button>`;
+  const alerts = at(blOld, 'งานซ่อมค้างเกิน 30 วัน', 'bad', 'goWorklogBacklog()') + at(blSla, 'งานค้างเกิน SLA', 'bad', 'goWorklogBacklog()') + at(ALL.overdue.length, 'PM / AN เลยกำหนด', 'bad', "switchTab('planpm')")
+    + at(omExp.length, 'สัญญา O&amp;M หมดอายุแล้ว', 'bad', "switchTab('projects')") + at(omSoon.length, 'สัญญาหมดใน 90 วัน', 'warn', "switchTab('projects')");
+
+  // ── อายุงานค้าง + โครงการที่ค้างมาก ──
+  const ages = [['ไม่เกิน 7 วัน', a => a <= 7], ['8–30 วัน', a => a > 7 && a <= 30], ['31–90 วัน', a => a > 30 && a <= 90], ['เกิน 90 วัน', a => a > 90]].map(([n, f], i) => [n, cur.backlog.filter(r => age(r) != null && f(age(r))).length, 'a' + i]);
+  const aMax = Math.max(1, ...ages.map(a => a[1])), pc = {}; cur.backlog.forEach(r => { const k = r.project || 'ไม่ระบุโครงการ'; pc[k] = (pc[k] || 0) + 1; });
+  const pTop = Object.entries(pc).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5);
+  const agePanel = `<section class="dx-p"><header><h3>อายุงานซ่อมค้าง</h3><a onclick="goWorklogBacklog()">ดู ${bl} งาน ›</a></header>
+    <div class="dx-ag">${ages.map(([n, v, c]) => `<span>${n}</span><div class="hb"><i class="${c}" style="width:${v / aMax * 100}%"></i></div><b>${v}</b>`).join('')}</div>${blCarry ? `<p class="dx-n">ค้างมาจากก่อนช่วงนี้ ${blCarry} งาน</p>` : ''}
+    <h4>โครงการที่ค้างมากที่สุด</h4>${pTop.length ? `<ol class="dx-top">${pTop.map(([k, v]) => `<li title="${esc(k)}"><span>${esc(k === 'ไม่ระบุโครงการ' ? k : cmProj(k))}</span><b>${v}</b></li>`).join('')}</ol>` : '<p class="dx-n">ไม่มีงานค้าง</p>'}</section>`;
+
+  // ── Type of work ──
   const typeNames = uniq([...typesList(), ...[...cur.incoming, ...cur.resolved, ...cur.backlog].map(r => r.typeOfWork || 'ไม่ระบุ')]);
+  const tr = (c, p) => prv ? `<small title="ช่วงก่อน ${p}">${c > p ? '▲' : c < p ? '▼' : '▬'}</small>` : '';
   const tRows = typeNames.map(tn => {
-    const f = r => (r.typeOfWork || 'ไม่ระบุ') === tn;
-    const a = cur.incoming.filter(f), b = cur.resolved.filter(f), c = cur.backlog.filter(f);
-    return { tn, inc: a.length, res: b.length, bl: c.length, rate: a.length ? Math.round(b.length / a.length * 100) : null, prev: prv ? prv.incoming.filter(f).length : null };
+    const f = r => (r.typeOfWork || 'ไม่ระบุ') === tn, a = cur.incoming.filter(f).length, b = cur.resolved.filter(f).length;
+    return { tn, inc: a, res: b, bl: cur.backlog.filter(f).length, rate: dxPct(b, a), prev: prv ? prv.incoming.filter(f).length : 0 };
   }).filter(x => x.inc + x.res + x.bl > 0).sort((x, y) => y.inc - x.inc || y.bl - x.bl);
   const tMax = Math.max(1, ...tRows.map(x => x.inc));
-  const typePanel = `<div class="elist"><div class="el-h">🔧 แยกตาม Type of work <span class="hint">(คลิกแถวเพื่อดูงาน)</span></div>
-    <table class="mini"><thead><tr><th>ประเภทงาน</th><th>เข้ามา</th><th>แก้ไขแล้ว</th><th>ค้าง</th><th>ปิดงาน</th></tr></thead><tbody>
-    ${tRows.length ? tRows.map(x => `<tr onclick="goWorklogFilter({type:${esc(JSON.stringify(x.tn)).replace(/"/g,'&quot;')}})"><td><span class="dot" style="background:${typeColor(x.tn)}"></span>${esc(x.tn)}${hbar(x.inc, tMax, 'tb')}</td><td class="n">${x.inc}${x.prev != null ? `<small>${x.inc > x.prev ? '▲' : x.inc < x.prev ? '▼' : '▬'}</small>` : ''}</td><td class="n g">${x.res}</td><td class="n r">${x.bl}</td><td class="n">${x.rate == null ? '–' : x.rate + '%'}</td></tr>`).join('') : '<tr><td colspan="5" class="el-n">ไม่มีงานในช่วงนี้</td></tr>'}
-    </tbody></table></div>`;
-  // ── Job Description ที่เกิดบ่อยสุด ───────────────────────────────
-  const jdMap = {};
-  const jdAdd = (list, key) => list.forEach(r => (r.jobDescriptions && r.jobDescriptions.length ? r.jobDescriptions : []).forEach(j => { const k = (j || '').trim(); if (!k) return; (jdMap[k] = jdMap[k] || { inc: [], res: [], bl: [] })[key].push(r); }));
-  jdAdd(cur.incoming, 'inc'); jdAdd(cur.resolved, 'res'); jdAdd(cur.backlog, 'bl');
-  const prevJd = {}; if (prv) prv.incoming.forEach(r => (r.jobDescriptions || []).forEach(j => { const k = (j || '').trim(); if (k) prevJd[k] = (prevJd[k] || 0) + 1; }));
-  const jdRows = Object.entries(jdMap).map(([k, v]) => ({ k, inc: v.inc.length, res: v.res.length, bl: v.bl.length, avg: avgDays(v.res),
-      proj: (() => { const c = {}; v.inc.forEach(r => { if (r.project) c[r.project] = (c[r.project] || 0) + 1; }); const e = Object.entries(c).sort((a, b) => b[1] - a[1])[0]; return e ? `${e[0]} (${e[1]})` : ''; })() }))
+  const typePanel = `<section class="dx-p"><header><h3>แยกตาม Type of work</h3><small>คลิกแถวเพื่อดูงาน</small></header>
+    <div class="table-wrap"><table class="dx-t"><thead><tr><th>ประเภทงาน</th><th>เข้ามา</th><th>แก้ไขแล้ว</th><th>ค้าง</th><th>ปิดงาน</th></tr></thead><tbody>
+    ${tRows.length ? tRows.map(x => `<tr class="go" onclick="goWorklogFilter({type:${dxJs(x.tn)}})"><td>${esc(x.tn)}${hbar(x.inc, tMax, 'tb')}</td><td>${x.inc}${tr(x.inc, x.prev)}</td><td>${x.res}</td><td class="${x.bl ? 'w' : 'z'}">${x.bl}</td><td>${dxPv(x.rate)}</td></tr>`).join('') : '<tr><td colspan="5" class="dx-n">ไม่มีงานในช่วงนี้</td></tr>'}</tbody></table></div></section>`;
+
+  // ── Job Description ที่เกิดบ่อยสุด ──
+  const jdMap = {}, jds = r => uniq((r.jobDescriptions || []).map(j => (j || '').trim()));
+  [['inc', cur.incoming], ['res', cur.resolved], ['bl', cur.backlog]].forEach(([key, list]) => list.forEach(r => jds(r).forEach(k => (jdMap[k] = jdMap[k] || { inc: [], res: [], bl: [] })[key].push(r))));
+  const prevJd = {}; if (prv) prv.incoming.forEach(r => jds(r).forEach(k => { prevJd[k] = (prevJd[k] || 0) + 1; }));
+  const jdRows = Object.entries(jdMap).map(([k, v]) => { const c = {}; v.inc.forEach(r => { if (r.project) c[r.project] = (c[r.project] || 0) + 1; }); const e = Object.entries(c).sort((a, b) => b[1] - a[1])[0];
+    return { k, inc: v.inc.length, res: v.res.length, bl: v.bl.length, avg: avgDays(v.res), proj: e && e[1] > 1 ? `พบมากที่ ${cmProj(e[0])} (${e[1]})` : '' }; })
     .sort((a, b) => b.inc - a.inc || b.bl - a.bl || a.k.localeCompare(b.k)).slice(0, 10);
-  const noJd = cur.incoming.filter(r => !(r.jobDescriptions || []).some(j => (j || '').trim())).length;
-  const jMax = Math.max(1, ...jdRows.map(x => x.inc));
-  const jdPanel = `<div class="elist"><div class="el-h">🔩 Job Description — แก้ไขบ่อยสุด <span class="hint">(Top 10 ตามจำนวนครั้งที่เกิดในช่วงนี้)</span></div>
-    ${jdRows.length && jdRows[0].inc ? `<div class="top1">🏆 บ่อยสุด: <b>${esc(jdRows[0].k)}</b> — ${jdRows[0].inc} ครั้ง${jdRows[0].proj ? ` • พบมากที่ ${esc(jdRows[0].proj)}` : ''}</div>` : ''}
-    <table class="mini"><thead><tr><th>#</th><th>Job Description</th><th>ครั้ง</th><th>แก้ไขแล้ว</th><th>ค้าง</th><th title="เวลาเฉลี่ยจาก Start ถึง Finish ของงานที่ปิด">เฉลี่ย (วัน)</th></tr></thead><tbody>
-    ${jdRows.length ? jdRows.map((x, i) => `<tr onclick="goWorklogFilter({search:${esc(JSON.stringify(x.k)).replace(/"/g,'&quot;')}})"><td class="n">${i + 1}</td><td>${esc(x.k)}${hbar(x.inc, jMax, 'jb')}</td><td class="n"><b>${x.inc}</b>${prv ? `<small>${x.inc > (prevJd[x.k] || 0) ? '▲' : x.inc < (prevJd[x.k] || 0) ? '▼' : '▬'}</small>` : ''}</td><td class="n g">${x.res}</td><td class="n r">${x.bl}</td><td class="n">${x.avg == null ? '–' : x.avg}</td></tr>`).join('') : '<tr><td colspan="6" class="el-n">ยังไม่มี Job Description ในช่วงนี้</td></tr>'}
-    </tbody></table>${noJd ? `<div class="el-note">มี ${noJd} งานที่ไม่ได้ระบุ Job Description</div>` : ''}</div>`;
+  const noJd = cur.incoming.filter(r => !jds(r).length).length, jMax = Math.max(1, ...jdRows.map(x => x.inc));
+  const jdPanel = `<section class="dx-p"><header><h3>งานที่เกิดบ่อยที่สุด 10 อันดับ</h3><small>ตาม Job Description</small></header>
+    <div class="table-wrap"><table class="dx-t"><thead><tr><th>Job Description</th><th>ครั้ง</th><th>แก้ไขแล้ว</th><th>ค้าง</th><th title="เฉลี่ยจากวันรับเรื่องถึงวันเสร็จ">เฉลี่ย (วัน)</th></tr></thead><tbody>
+    ${jdRows.length ? jdRows.map(x => `<tr class="go" onclick="goWorklogFilter({search:${dxJs(x.k)}})"${x.proj ? ` title="${esc(x.proj)}"` : ''}><td>${esc(x.k)}${hbar(x.inc, jMax, 'tb')}</td><td>${x.inc}${tr(x.inc, prevJd[x.k] || 0)}</td><td>${x.res}</td><td class="${x.bl ? 'w' : 'z'}">${x.bl}</td><td>${x.avg == null ? '–' : x.avg}</td></tr>`).join('') : '<tr><td colspan="5" class="dx-n">ยังไม่มี Job Description ในช่วงนี้</td></tr>'}</tbody></table></div>
+    ${noJd ? `<p class="dx-n">${noJd} งานไม่ได้ระบุ Job Description</p>` : ''}</section>`;
 
-  const sumLines = [
-    `🔧 <b>Corrective maintenance</b> — เข้ามา <b>${inc}</b> งาน • แก้ไขแล้ว <b>${res}</b> งาน${rate != null ? ` (${rate}%)` : ''} • ค้างอยู่ <b>${bl}</b> งาน${blSla ? ` (เกิน SLA ${blSla})` : ''}`,
-    `📅 <b>PM</b> — แผน <b>${PM.planned.length}</b> • เสร็จ <b>${PM.done.length}</b> • เลื่อน <b>${PM.post.length}</b> • ค้าง <b>${PM.open.length}</b> &nbsp;|&nbsp; <b>AN</b> — แผน <b>${AN.planned.length}</b> • เสร็จ <b>${AN.done.length}</b> • เลื่อน <b>${AN.post.length}</b> • ค้าง <b>${AN.open.length}</b>`,
-  ];
+  // ── ตาราง PM & AN ──
+  const G = [PM, AN, ALL], gl = [pmList, anList, all], pr = (n, f, w) => `<tr><td>${n}</td>${G.map((m, i) => { const v = f(m, i); return `<td class="${w ? (v ? 'w' : 'z') : ''}">${v}</td>`; }).join('')}</tr>`;
+  const pmPanel = `<section class="dx-p"><header><h3>สรุป PM &amp; AN</h3><a onclick="switchTab('planpm')">ไปหน้า Plan ›</a></header>
+    <table class="dx-t"><thead><tr><th>งาน</th><th>PM</th><th>AN</th><th>รวม</th></tr></thead><tbody>${pr('แผนในช่วงนี้', m => m.planned.length)}${pr('เสร็จแล้ว', m => m.done.length)}${pr('เลื่อน', m => m.post.length)}${pr('ค้างสะสม', m => m.open.length, 1)}${pr('เลยกำหนด', m => m.overdue.length, 1)}${pr('ค้างจากก่อนช่วงนี้', m => m.carry.length, 1)}
+    <tr class="s"><td>ถึงกำหนดใน 30 วัน</td>${gl.map(g => `<td>${next30(g)}</td>`).join('')}</tr></tbody></table></section>`;
+
+  // ── รายการที่ต้องติดตาม ──
+  const prioW = { High: 0, Medium: 1, Low: 2 };
+  const topWl = [...cur.backlog].sort((a, b) => (prioW[a.priority] ?? 1) - (prioW[b.priority] ?? 1) || wlIn(a).localeCompare(wlIn(b))).slice(0, 6);
+  const topPm = [...ALL.overdue].sort((a, b) => ppmDue(a).localeCompare(ppmDue(b))).slice(0, 6), topOm = [...omSoon.map(x => [x.p, `อีก ${x.left} วัน`, 'warn']), ...omExp.map(p => [p, 'หมดแล้ว', 'bad'])].slice(0, 6);
+  const li = (go, name, full, sub, tag, cls) => `<li onclick="${go}" title="${esc(full)}"><div><b>${esc(name)}</b><span>${sub}</span></div>${tag ? `<em class="${cls || ''}">${esc(tag)}</em>` : ''}</li>`;
+  const list = (h, link, go, items, none) => `<section class="dx-p"><header><h3>${h}</h3><a onclick="${go}">${link} ›</a></header>${items.length ? `<ul class="dx-l">${items.join('')}</ul>` : `<p class="dx-n">${none}</p>`}</section>`;
+  const sec = (h, s) => `<h2 class="dx-h">${h}${s ? `<small>${s}</small>` : ''}</h2>`;
+
+  $('exec-range').innerHTML = `${fmtD(R.from)} – ${fmtD(R.to)} (${R.len.toLocaleString()} วัน)${prv ? ` • เทียบกับ ${fmtD(R.prev.from)} – ${fmtD(R.prev.to)}` : ''}`;
   root.innerHTML = `
-    <div class="exec-sum"><div class="es-h">📌 สรุปสำหรับผู้บริหาร <span>${fmtD(R.from)} – ${fmtD(R.to)} (${R.len} วัน)${R.prev ? ` • เทียบกับ ${fmtD(R.prev.from)} – ${fmtD(R.prev.to)}` : ''}</span></div>${sumLines.map(l => `<div class="es-l">${l}</div>`).join('')}</div>
-
-    <div class="sec-h">🔧 Corrective maintenance <span>เข้ามากี่งาน • แก้ไขไปกี่งาน • ค้างอีกกี่งาน</span></div>
-    <div class="egrid5">
-      ${big('blue', '📥', 'งานเข้ามา', inc, 'งานใหม่ที่เริ่มในช่วงนี้', dDelta(inc, prv && prv.incoming.length, null))}
-      ${big('moss', '✅', 'แก้ไขแล้ว', res, 'ปิดงานได้ในช่วงนี้', dDelta(res, prv && prv.resolved.length, true))}
-      ${big('danger', '⏳', 'ค้างอยู่', bl, `⚙️ กำลังทำ ${blIn} • ⏳ รอ ${blPend}`, `${dDelta(bl, prv && prv.backlog.length, false)}<div class="ec-note">⚠️ เกิน SLA ${blSla} • ค้าง &gt;30 วัน ${blOld} • ค้างสะสมก่อนช่วงนี้ ${blCarry}</div>`, 'goWorklogBacklog()')}
-      ${big(rateCls(rate), '🎯', 'อัตราปิดงาน', rate == null ? '–' : rate + '%', 'แก้ไขแล้ว ÷ เข้ามา', '')}
-      ${big(rateCls(sla), '⏱️', 'SLA ทันกำหนด', sla == null ? '–' : sla + '%', `ทัน ${slaMet} • เกิน ${slaBr} (งานที่ปิดในช่วงนี้)`, '')}
-    </div>
-    <div class="chart-card"><h3>📈 แนวโน้ม: งานเข้า • แก้ไขแล้ว • ค้างสะสม</h3><div style="height:270px"><canvas id="exFlow"></canvas></div></div>
-    <div class="egrid2">${typePanel}${jdPanel}</div>
-
-    <div class="sec-h">🛠️ PM &amp; AN (Plan PM&amp;AN) <span>แผนในช่วงนี้ • ดำเนินการแล้ว • เลื่อน • ค้าง &nbsp;|&nbsp; 📅 ถึงกำหนดใน 30 วันข้างหน้า: PM ${next30(pmList)} • AN ${next30(anList)}</span></div>
-    <div class="egrid3">${pmCard('PM (QPM/PPM)', '🔧', PM, 'pm')}${pmCard('AN', '🔬', AN, 'an')}${pmCard('รวม PM + AN', '📋', ALL, 'all')}</div>
-    <div class="chart-card"><h3>📊 สถานะงาน PM &amp; AN ตามกำหนดแผนของแต่ละช่วง <span class="hint">(เสร็จ • ค้าง • เลื่อน)</span></h3><div style="height:270px"><canvas id="exPm"></canvas></div></div>
-
-    <div class="sec-h">🚨 รายการที่ผู้บริหารควรติดตาม</div>
-    <div class="egrid3">
-      <div class="elist"><div class="el-h">🔧 งานซ่อมค้างสำคัญ <a onclick="goWorklogBacklog()">ดูทั้งหมด (${bl}) ›</a></div>${topWl.length ? topWl.map(r => `<div class="el-i" onclick="openEdit(${r.id})"><b>${esc(r.project || '-')}</b><span>${esc(r.typeOfWork || '')} • ค้าง ${daysBetween(wlIn(r), R.to)} วัน</span><em class="pr-${esc(r.priority)}">${esc(r.priority)}</em></div>`).join('') : '<div class="el-n">ไม่มีงานซ่อมค้าง ✓</div>'}</div>
-      <div class="elist"><div class="el-h">🛠️ PM/AN เลยกำหนด <a onclick="switchTab('planpm')">ไปหน้า Plan ›</a></div>${topPm.length ? topPm.map(r => `<div class="el-i" onclick="openEditPpm(${r.pid})"><b>${esc(r.plant)}</b><span>${esc(r.type)} • ${esc(r.activity || '')} • กำหนด ${esc(fmtD(ppmDue(r)))}</span><em>${esc(r.team || '')}</em></div>`).join('') : '<div class="el-n">ไม่มีงานเลยกำหนด ✓</div>'}</div>
-      <div class="elist"><div class="el-h">📑 สัญญา O&amp;M <a onclick="switchTab('projects')">Alert Center ›</a></div>
-        <div class="el-big"><div class="${omExp.length ? 'bad' : ''}"><b>${omExp.length}</b><span>หมดอายุแล้ว</span></div><div class="${omSoon.length ? 'warn' : ''}"><b>${omSoon.length}</b><span>หมดภายใน 90 วัน</span></div></div>
-        ${[...omExp, ...omSoon].slice(0, 4).map(p => `<div class="el-i" onclick="switchTab('projects');alertGo(this.dataset.n)" data-n="${esc(p.name)}"><b>${esc(p.name)}</b><span>OM สิ้นสุด ${esc(p.stopOM)}</span></div>`).join('')}</div>
+    <div class="dx-kpis">${kpis}</div>
+    <div class="dx-alert"><h3>ต้องติดตาม</h3>${alerts}</div>
+    ${sec('Corrective maintenance')}
+    <div class="dx-g21"><section class="dx-p"><header><h3>งานเข้า แก้ไขแล้ว และค้างสะสม</h3>${dxLegend([['งานเข้า', DX_C.inc], ['แก้ไขแล้ว', DX_C.done], ['ค้างสะสม', DX_C.open, 1]])}</header><div class="dx-c"><canvas id="exFlow" role="img" aria-label="กราฟงานเข้า แก้ไขแล้ว และค้างสะสม"></canvas></div>${dxTable('dx-tf', ['ช่วง', 'งานเข้า', 'แก้ไขแล้ว', 'ค้างสะสม'], B.map((b, i) => [b.label, sIn[i], sRes[i], sBl[i]]))}</section>${agePanel}</div>
+    <div class="dx-g11">${typePanel}${jdPanel}</div>
+    ${sec('Plan PM &amp; AN')}
+    <div class="dx-g21"><section class="dx-p"><header><h3>สถานะงานตามกำหนดแผน</h3>${dxLegend([['เสร็จ', DX_C.done], ['ค้าง', DX_C.open], ['เลื่อน', DX_C.post]])}</header><div class="dx-c"><canvas id="exPm" role="img" aria-label="กราฟสถานะงาน PM และ AN"></canvas></div>${dxTable('dx-tp', ['ช่วง', 'เสร็จ', 'ค้าง', 'เลื่อน'], B.map((b, i) => [b.label, pD[i], pO[i], pP[i]]))}</section>${pmPanel}</div>
+    ${sec('รายการที่ต้องติดตาม')}
+    <div class="dx-g111">
+      ${list('งานซ่อมค้างสำคัญ', `ทั้งหมด ${bl}`, 'goWorklogBacklog()', topWl.map(r => li(`openEdit(${r.id})`, r.project ? cmProj(r.project) : '-', r.project || '', `${esc(r.typeOfWork || '')}${age(r) != null ? ` • ค้าง ${age(r)} วัน` : ''}`, r.priority, r.priority === 'High' ? 'bad' : '')), 'ไม่มีงานซ่อมค้าง')}
+      ${list('PM / AN เลยกำหนด', `ทั้งหมด ${ALL.overdue.length}`, "switchTab('planpm')", topPm.map(r => li(`openEditPpm(${r.pid})`, pmProj(r.plant), r.plant, `${esc(r.type)} • ${esc(r.activity || '')}`, `เลย ${daysBetween(ppmDue(r), t0)} วัน`, 'bad')), 'ไม่มีงานเลยกำหนด')}
+      ${list('สัญญา O&amp;M', 'Alert Center', "switchTab('projects')", topOm.map(([p, tag, c]) => li(`switchTab('projects');alertGo(${dxJs(p.name)})`, pmProj(p.name), p.name, `สิ้นสุด ${esc(fmtD(p.stopOM))}`, tag, c)), 'ไม่มีสัญญาใกล้หมด')}
     </div>`;
 
-  // charts
-  const B = dashBuckets(R.from, R.to), pool = wlPool();
-  const cnt = (arr, f, b) => arr.filter(r => { const x = f(r); return x && x >= b.s && x <= b.e; }).length;
-  dashChart('exFlow', { type: 'bar', data: { labels: B.map(b => b.label), datasets: [
-    { label: 'งานเข้า', data: B.map(b => cnt(pool, wlIn, b)), backgroundColor: '#2E6DB4', borderRadius: 3, order: 2 },
-    { label: 'แก้ไขแล้ว', data: B.map(b => cnt(pool, wlDoneAt, b)), backgroundColor: '#35654E', borderRadius: 3, order: 2 },
-    { label: 'ค้างสะสม', type: 'line', data: B.map(b => pool.filter(r => wlIn(r) <= b.e && !(r.status === 'เสร็จแล้ว' && (wlDoneAt(r) || '') <= b.e)).length), borderColor: '#D9542C', backgroundColor: '#D9542C', tension: .25, pointRadius: 3, order: 1 } ] },
-    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 10 } } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: '#f0ede8' } }, x: { grid: { display: false } } } } });
-  const all = ppmRecords || [];
-  const inB = (r, b) => r.start && r.start >= b.s && r.start <= b.e;
-  dashChart('exPm', { type: 'bar', data: { labels: B.map(b => b.label), datasets: [
-    { label: 'เสร็จ', data: B.map(b => all.filter(r => inB(r, b) && ppmDone(r)).length), backgroundColor: '#35654E', stack: 's' },
-    { label: 'ค้าง', data: B.map(b => all.filter(r => inB(r, b) && !ppmDone(r) && !ppmPost(r)).length), backgroundColor: '#C0504D', stack: 's' },
-    { label: 'เลื่อน', data: B.map(b => all.filter(r => inB(r, b) && ppmPost(r)).length), backgroundColor: '#F0A030', stack: 's' } ] },
-    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 10 } } }, scales: { x: { stacked: true, grid: { display: false } }, y: { stacked: true, beginAtZero: true, ticks: { precision: 0 }, grid: { color: '#f0ede8' } } } } });
+  // ── กราฟ ──
+  const font = { family: "'LINE Seed Sans TH','Sarabun',sans-serif", size: 11 }, tick = { color: '#6B766F', font };
+  const opt = st => ({ responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
+    plugins: { legend: { display: false }, tooltip: { backgroundColor: '#1F2A24', padding: 10, titleFont: font, bodyFont: { ...font, size: 12 }, boxWidth: 8, boxHeight: 8, boxPadding: 4 } },
+    scales: { x: { stacked: st, grid: { display: false }, border: { color: '#D9D6CC' }, ticks: { ...tick, maxRotation: 0, autoSkipPadding: 10 } }, y: { stacked: st, beginAtZero: true, border: { display: false }, grid: { color: '#EFEDE6' }, ticks: { ...tick, precision: 0, maxTicksLimit: 6 } } } });
+  const bar = (label, data, c, x) => ({ label, data, backgroundColor: c, borderRadius: { topLeft: 4, topRight: 4 }, maxBarThickness: 24, order: 2, ...x }), stk = { stack: 's', borderRadius: 0, borderColor: '#fff', borderWidth: { top: 2 }, borderSkipped: false };
+  const labels = B.map(b => b.label);
+  dashChart('exFlow', { type: 'bar', data: { labels, datasets: [bar('งานเข้า', sIn, DX_C.inc, { categoryPercentage: .7, barPercentage: .92 }), bar('แก้ไขแล้ว', sRes, DX_C.done, { categoryPercentage: .7, barPercentage: .92 }),
+    { label: 'ค้างสะสม', type: 'line', data: sBl, borderColor: DX_C.open, backgroundColor: DX_C.open, borderWidth: 2, tension: 0, pointRadius: 4, pointBorderColor: '#fff', pointBorderWidth: 2, pointHoverRadius: 6, order: 1 }] }, options: opt(false) });
+  dashChart('exPm', { type: 'bar', data: { labels, datasets: [bar('เสร็จ', pD, DX_C.done, stk), bar('ค้าง', pO, DX_C.open, stk), bar('เลื่อน', pP, DX_C.post, stk)] }, options: opt(true) });
 }
+window.addEventListener('beforeprint', () => { if (curTab === 'dashboard') Object.values(dashCharts).forEach(c => c.resize()); });
+window.addEventListener('afterprint', () => { if (curTab === 'dashboard') Object.values(dashCharts).forEach(c => c.resize()); });
