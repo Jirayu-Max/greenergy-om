@@ -2,7 +2,7 @@
 // ข้อมูลมาจากไฟล์ "OM Dashboard 20xx.html" (ผู้ดูแลอัปโหลด) → อ่านเฉพาะบรรทัด const D = {...} ด้วย JSON.parse (ไม่รันโค้ดในไฟล์)
 // เก็บเฉพาะยอดที่ใช้ในแถว 'budget' ของคลาวด์ — อ่านได้เฉพาะผู้ดูแลและผู้ที่ได้ติ๊กแท็บนี้ (cloud-budget.sql)
 // ห้ามเก็บลงเครื่อง (localStorage) และห้ามใส่ตัวเลขจริงในโค้ด เพราะ repo นี้เป็นสาธารณะ
-const BGT = { d: null, ver: null, err: '', busy: false, site: -1, sort: ['net', 1], y: 0, fy: 0 };   // y = ปีของ ② ③, fy = ปีของ ④
+const BGT = { d: null, ver: null, err: '', busy: false, site: -1, sort: ['net', 1], y: 0, fy: 0 };   // y = ปีของ ② ③, fy = ปีข้างหน้าที่เลือก ('all' = ทุกปีข้างหน้ารวมกัน)
 const BG_G = { QPM: ['I009004', 'I009005'], AN: ['I009006', 'I009007'], MT: ['I009001', 'I009201'] };   // I009010 Monitor ไม่นำมารวม
 const BG_N = { I009004: 'External (ผรม.)', I009005: 'Internal', I009006: 'External (ผรม.)', I009007: 'Internal', I009001: 'Maintenance', I009201: 'Maintenance (Manpower)' };
 const BG_PA = [...BG_G.QPM, ...BG_G.AN], BG_LB = BG_G.MT, BG_SUB = ['I009004', 'I009006'], BG_INT = ['I009005', 'I009007'], BG_MON = 'I009010';
@@ -59,18 +59,21 @@ function bgParse(text) {
 // ── คำนวณ ──
 function bgCalc(sites, y = BGT.y || BGT.d.year, fy = BGT.fy || BGT.d.ny, d = BGT.d) {
   const L = {}, Y = {}, F = {}; [...Object.keys(BG_N), 'other', 'lump', 'all'].forEach(c => { L[c] = [0, 0, 0]; Y[c] = [0, 0, 0]; F[c] = 0; });
-  sites.forEach(s => { for (const c in s.b) s.b[c].forEach((v, i) => { L[c][i] += v; }); const q = s.y[y] || {}, f = s.f[fy] || {}; for (const c in q) q[c].forEach((v, i) => { Y[c][i] += v; }); for (const c in f) F[c] += f[c]; });
+  sites.forEach(s => { for (const c in s.b) s.b[c].forEach((v, i) => { L[c][i] += v; }); const q = s.y[y] || {}; for (const c in q) q[c].forEach((v, i) => { Y[c][i] += v; }); (fy === 'all' ? Object.values(s.f) : [s.f[fy] || {}]).forEach(f => { for (const c in f) F[c] += f[c]; }); });
   const g = (T, cs, i) => cs.reduce((t, c) => t + T[c][i], 0), has = d.yrs[y].lab;
   const r = { L, Y, F, has, bud: g(Y, BG_PA, 0), lab: has ? g(Y, BG_LB, 2) : null, dir: g(Y, BG_PA, 1), other: Y.other[2], lump: Y.lump[2], f: BG_PA.reduce((t, c) => t + F[c], 0), tb: g(L, BG_PA, 0), tu: g(L, BG_PA, 1), tp: g(L, BG_PA, 2) };
   [r.ab, r.au, r.ap] = L.all; r.al = r.ab - r.au - r.ap; r.left = r.tb - r.tu - r.tp; r.rem = has ? r.bud - r.lab : null; r.net = r.bud - (r.lab || 0) - r.dir; r.all = r.net - r.other;
   return r;
 }
 const bgFYears = d => [...new Set(d.sites.flatMap(s => Object.keys(s.f)))].map(Number).sort((a, b) => a - b);
+const bgFl = (d, fy) => fy === 'all' ? `ปี ${d.ny} ขึ้นไป` : `ปี ${fy}`;
+// คอลัมน์ปีข้างหน้า: 5 ปีแรกแยกรายปี ที่เหลือรวมเป็นก้อนเดียว
+function bgCols(d) { const fs = bgFYears(d), r = fs.slice(5); return [...fs.slice(0, 5).map(x => ({ n: 'ปี ' + x, ys: [x], y: x })), ...(r.length ? [{ n: `ปี ${r[0]} ขึ้นไป`, ys: r }] : [])]; }
+const bgFut = (sites, cs, ys) => sites.reduce((t, s) => t + ys.reduce((a, y) => a + (s.f[y] ? cs.reduce((b, c) => b + (s.f[y][c] || 0), 0) : 0), 0), 0);
 function bgRows() {
   if (!BGT.d) return [];
-  const q = $('bg-q').value.trim().toLowerCase(), o = $('bg-owner').value, st = $('bg-st').value, cut = BGT.d.ny + '-01-01';
-  return BGT.d.sites.map((s, i) => ({ ...s, i })).filter(s => (BGT.site < 0 || s.i === BGT.site) && (!o || s.o === o) && (!q || (s.c + ' ' + s.n + ' ' + s.o).toLowerCase().includes(q))
-    && (!st || (st === 'on' ? s.en >= cut : st === 'off' ? s.en && s.en < cut : !s.en)));
+  const q = $('bg-q').value.trim().toLowerCase(), o = $('bg-owner').value;
+  return BGT.d.sites.map((s, i) => ({ ...s, i })).filter(s => (BGT.site < 0 || s.i === BGT.site) && (!o || s.o === o) && (!q || (s.c + ' ' + s.n + ' ' + s.o).toLowerCase().includes(q)));
 }
 
 // ── แสดงผล ──
@@ -82,12 +85,12 @@ function renderBudget() {
   if (BGT.ver === null && !d && bgCloud() && !BGT.err) { if (!BGT.busy) budgetLoad(); box.innerHTML = '<div class="bg-empty">กำลังโหลด…</div>'; return; }
   if (!d) { $('bg-asof').textContent = ''; box.innerHTML = `<div class="bg-empty">${BGT.err ? '⚠️ ' + esc(BGT.err) + ' <button type="button" class="btn-secondary" onclick="budgetLoad()">ลองใหม่</button>' : 'ยังไม่มีข้อมูลงบประมาณ' + (bgAdmin() ? ' — กด <b>📥 อัปโหลดไฟล์ Dashboard</b>' : ' — รอผู้ดูแลระบบอัปโหลด')}</div>`; return; }
   const ys = Object.keys(d.yrs).map(Number).sort((a, b) => b - a), fs = bgFYears(d);
-  if (!ys.includes(BGT.y)) BGT.y = d.year; if (!fs.includes(BGT.fy)) BGT.fy = fs.includes(d.ny) ? d.ny : fs[0] || d.ny;
-  const y = BGT.y, fy = BGT.fy, g = d.yrs[y], per = `${PPM_MN[g.a + 1]}–${PPM_MN[g.z + 1]} ${y}`;
+  if (!ys.includes(BGT.y)) BGT.y = d.year; if (BGT.fy !== 'all' && !fs.includes(BGT.fy)) BGT.fy = fs.includes(d.ny) ? d.ny : fs[0] || d.ny;
+  const y = BGT.y, fy = BGT.fy, fl = bgFl(d, fy), g = d.yrs[y], per = `${PPM_MN[g.a + 1]}–${PPM_MN[g.z + 1]} ${y}`;
   $('bg-asof').textContent = `ข้อมูลถึง ${d.asof}${d.by ? ' • อัปโหลดโดย ' + d.by : ''}`;
   const os = uniq(d.sites.map(s => s.o)).filter(Boolean).sort((a, b) => a.localeCompare(b, 'th')), cur = $('bg-owner').value;
   $('bg-owner').innerHTML = '<option value="">ทุก Owner</option>' + os.map(o => `<option${o === cur ? ' selected' : ''}>${esc(o)}</option>`).join('');
-  [...$('bg-st').options].forEach(o => { if (o.value === 'on') o.text = `สัญญาใช้ต่อปี ${d.ny}`; if (o.value === 'off') o.text = `สัญญาหมดก่อนปี ${d.ny}`; });
+  const fo = `<option value="all">งบที่ใช้ได้: ทุกปีข้างหน้า</option>` + fs.map(x => `<option value="${x}">งบที่ใช้ได้: ปี ${x}</option>`).join(""); $("bg-fy").innerHTML = fo; $('bg-fy').value = fy;
   const rows = bgRows(), t = bgCalc(rows), one = BGT.site >= 0 ? d.sites[BGT.site] : null;
   $('bg-count').textContent = rows.length + ' โครงการ';
   const td = (v, c = '') => `<td class="r${v < -0.5 ? ' neg' : ''} ${c}">${v == null ? '<small>ไม่มีข้อมูล</small>' : bgF(v)}</td>`;
@@ -99,6 +102,7 @@ function renderBudget() {
   // ② รายปี
   const yr = (n, cs, cl) => { const x = [0, 1].map(i => sum(t.Y, cs, i)); return `<tr class="${cl}"><td>${n}</td>${td(x[0])}${td(x[1])}${td(x[0] - x[1], 'b')}</tr>`; };
   const lb = (n, v, cl) => `<tr class="${cl}"><td>${n}</td><td class="r"><small>ไม่มีงบ</small></td>${td(v)}<td class="r">–</td></tr>`;
+  const fc = bgCols(d), fr = (n, cs, cl) => `<tr class="${cl}"><td>${n}</td>${fc.map(k => td(bgFut(rows, cs, k.ys), k.y === fy ? 'on' : '')).join('')}${td(bgFut(rows, cs, fs), 'b' + (fy === 'all' ? ' on' : ''))}</tr>`;
   const st = (n, v, cl = '') => `<tr class="${cl}"><td>${n}</td>${td(v, cl ? 'b' : '')}</tr>`;
   const noLab = g.lab ? '' : `<p class="bg-n bg-w">⚠️ ปี ${y} ไม่มีค่าแรงแยกตาม Cost Code คงเหลือสุทธิจึงยังไม่หักค่าแรง${t.lump > 0.5 ? ` • ค่าแรงรวมทุกรหัสของปีนี้ ${bgF(t.lump)} บาท (รวม Monitor)` : ''}</p>`;
   // รายโครงการ
@@ -111,7 +115,7 @@ function renderBudget() {
     ${card('💼 QPM + AN ที่ยังใช้ได้', t.left, `หลังหัก PO ค้าง ${bgF(t.tp)}`, 'moss')}
     ${card(`🧮 คงเหลือหลังหักค่าแรง ${y}`, t.rem, 'งบ QPM + AN − ค่าแรง', 'blue')}
     ${card(`📉 คงเหลือสุทธิ ${y}`, t.net, g.lab ? 'หักค่า ผรม. และงาน Internal แล้ว' : 'ยังไม่หักค่าแรง', t.net < -0.5 ? 'danger' : 'moss')}
-    ${card(`🔮 Forecast ${fy}`, t.f, `งบ QPM + AN ที่ใช้ได้ปี ${fy}`, 'amber')}
+    ${card(`🔮 งบที่ใช้ได้${fl}`, t.f, 'Forecast QPM + AN', 'amber')}
   </div>
   <div class="bg-2">
     <div class="table-card"><div class="table-header"><h3>① งบตลอดสัญญา เทียบ ผรม.</h3></div><div class="table-wrap"><table class="bg-t"><thead><tr><th>รายการ</th><th class="r">งบ</th><th class="r">ใช้แล้ว</th><th class="r">PO ค้าง</th><th class="r">ยังใช้ได้</th><th class="r">% ใช้</th></tr></thead><tbody>
@@ -128,18 +132,22 @@ function renderBudget() {
       ${st('หัก ผรม. (I009004 + I009006)', -sum(t.Y, BG_SUB, 1))}${st('หัก งาน Internal (I009005 + I009007)', -sum(t.Y, BG_INT, 1))}${st(g.lab ? 'คงเหลือสุทธิ' : 'คงเหลือสุทธิ (ยังไม่หักค่าแรง)', t.net, 't')}
       ${g.lab ? st('หัก ค่าแรงรหัสอื่น (ไม่รวม Monitor)', -t.other) + st('คงเหลือ ถ้านับค่าแรงรหัสอื่นด้วย', t.all, 'x') : ''}</tbody></table></div>${noLab}
       <p class="bg-n">เลือกปีแล้ว ② และตารางรายโครงการจะเปลี่ยนตามด้วย</p></div>
-    <div class="table-card"><div class="table-header"><h3>④ Forecast</h3>${pick('fy', fs, fy, 'เลือกปีของ Forecast')}</div><div class="table-wrap"><table class="bg-t"><tbody>
+    <div class="table-card"><div class="table-header"><h3>④ Forecast: งบที่ใช้ได้${fl}</h3></div><div class="table-wrap"><table class="bg-t"><tbody>
       ${['QPM', 'AN'].map(x => st(x, sum(t.F, BG_G[x]), 'h') + BG_G[x].map(c => st(cd(c), t.F[c]).replace('<tr class="">', '<tr class="sub">')).join('')).join('')}${st('รวม QPM + AN', t.f, 't')}</tbody></table></div>
-      <p class="bg-n">งบที่ยังใช้ได้หลังหัก PO ค้าง ณ ${d.asof} เฉลี่ยตามจำนวนวันที่เหลือในสัญญา • นับเฉพาะโครงการที่สัญญายังไม่หมดในปี ${fy} และมีวันจบสัญญา • ยังไม่รวมสัญญาใหม่หรือการต่อสัญญา</p></div>
+      <p class="bg-n">งบที่ยังใช้ได้หลังหัก PO ค้าง ณ ${d.asof} เฉลี่ยตามจำนวนวันที่เหลือในสัญญา • นับเฉพาะโครงการที่มีวันจบสัญญา และสัญญายังไม่หมด • ยังไม่รวมสัญญาใหม่หรือการต่อสัญญา</p></div>
   </div>
+  <div class="table-card bg-fu"><div class="table-header"><h3>📅 งบที่ใช้ได้ในปีข้างหน้า</h3><span class="hint">คลิกหัวปีเพื่อเลือกปีนั้น</span></div><div class="table-wrap"><table class="bg-t"><thead><tr><th>รายการ</th>${fc.map(k => k.y ? `<th class="r bg-s${k.y === fy ? ' on' : ''}" onclick="bgFy(${k.y})">${k.n}</th>` : `<th class="r">${k.n}</th>`).join('')}<th class="r bg-s${fy === 'all' ? ' on' : ''}" onclick="bgFy('all')">รวมทั้งหมด</th></tr></thead><tbody>
+    ${['QPM', 'AN'].map(x => fr(x, BG_G[x], 'h') + BG_G[x].map(c => fr(cd(c), [c], 'sub')).join('')).join('')}${fr('รวม QPM + AN', BG_PA, 't')}</tbody></table></div>
+    <p class="bg-n">รวมทั้งหมดน้อยกว่า "QPM + AN ที่ยังใช้ได้" เพราะไม่นับสัญญาที่หมดก่อนปี ${d.ny} หรือไม่มีวันจบ และหักรหัสที่ใช้เกินงบออกแล้ว</p></div>
   <div class="table-card"><div class="table-header"><h3>รายโครงการ</h3><span class="hint">คลิกแถวเพื่อดูเฉพาะโครงการ • คลิกหัวตารางเพื่อเรียง</span></div><div class="table-wrap tbl-scroll"><table class="bg-t bg-p"><thead>
-    <tr>${th('c', 'Project', '')}${th('o', 'Owner', '')}${th('en', 'จบสัญญา', '')}${th('ab', 'งบตลอดสัญญาทั้งหมด')}${th('tb', 'งบ QPM + AN')}${th('tu', 'ใช้แล้ว')}${th('left', 'ยังใช้ได้')}${th('bud', 'งบ ' + y)}${th('lab', 'ค่าแรง')}${th('rem', 'หลังหักค่าแรง')}${th('dir', 'ผรม. + Internal')}${th('net', 'สุทธิ ' + y)}${th('f', 'Forecast ' + fy)}</tr></thead><tbody>
+    <tr>${th('c', 'Project', '')}${th('o', 'Owner', '')}${th('en', 'จบสัญญา', '')}${th('ab', 'งบตลอดสัญญาทั้งหมด')}${th('tb', 'งบ QPM + AN')}${th('tu', 'ใช้แล้ว')}${th('left', 'ยังใช้ได้')}${th('bud', 'งบ ' + y)}${th('lab', 'ค่าแรง')}${th('rem', 'หลังหักค่าแรง')}${th('dir', 'ผรม. + Internal')}${th('net', 'สุทธิ ' + y)}${th('f', 'ใช้ได้' + fl)}</tr></thead><tbody>
     ${P.map(p => `<tr class="row-click" onclick="bgPick(${p.s.i})"><td title="${esc(p.s.n)}"><b>${esc(p.s.c || p.s.n)}</b></td><td>${esc(p.s.o)}</td><td class="nw">${esc(p.s.en) || '-'}</td>${td(p.ab)}${td(p.tb)}${td(p.tu)}${td(p.left)}${td(p.bud)}${td(p.lab)}${td(p.rem)}${td(p.dir)}${td(p.net, 'b')}${td(p.f)}</tr>`).join('') || '<tr><td colspan="13" class="bg-empty">ไม่พบโครงการตามตัวกรอง</td></tr>'}
     </tbody><tfoot><tr class="t"><td>รวม ${rows.length} โครงการ</td><td></td><td></td>${[t.ab, t.tb, t.tu, t.left, t.bud, t.lab, t.rem, t.dir, t.net, t.f].map(v => td(v)).join('')}</tr></tfoot></table></div></div>`;
 }
 function bgPick(i) { BGT.site = i; renderBudget(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
 function bgSort(k) { BGT.sort = [k, BGT.sort[0] === k ? -BGT.sort[1] : 1]; renderBudget(); }
-function bgClear() { $('bg-q').value = ''; $('bg-owner').value = ''; $('bg-st').value = ''; BGT.site = -1; renderBudget(); }
+function bgClear() { $('bg-q').value = ''; $('bg-owner').value = ''; BGT.site = -1; BGT.fy = 0; renderBudget(); }
+function bgFy(v) { BGT.fy = v === 'all' ? v : +v; BGT.sort = ['f', -1]; renderBudget(); }   // เลือกปี → เรียงโครงการที่ใช้ได้มากสุดขึ้นก่อน
 function budgetTab() { switchTab('budget'); if (bgCloud() && bgCan() && !BGT.busy) budgetLoad(); }
 
 // ── คลาวด์ (อ่านเมื่อเปิดแท็บ ไม่เก็บลงเครื่อง) ──
@@ -180,16 +188,16 @@ async function budgetUpload(inp) {
 async function budgetExport() {
   if (!BGT.d || !bgCan()) return;
   let X; try { X = await loadExcelJS(); } catch (e) { alert(e.message); return; }
-  const d = BGT.d, y = BGT.y, fy = BGT.fy, rows = bgRows(), wb = new X.Workbook(), ws = wb.addWorksheet('Budget control', { views: [{ state: 'frozen', xSplit: 1, ySplit: 1 }] });
+  const d = BGT.d, y = BGT.y, fl = bgFl(d, BGT.fy), rows = bgRows(), wb = new X.Workbook(), ws = wb.addWorksheet('Budget control', { views: [{ state: 'frozen', xSplit: 1, ySplit: 1 }] });
   const C = [['Project', 24, p => p.s.c], ['ชื่อโครงการ', 44, p => p.s.n], ['Owner', 18, p => p.s.o], ['จบสัญญา', 12, p => p.s.en],
     ['งบตลอดสัญญาทั้งหมด', 17, p => p.ab], ['ใช้แล้วทั้งหมด', 15, p => p.au], ['PO ค้างทั้งหมด', 14, p => p.ap], ['ยังใช้ได้ทั้งหมด', 16, p => p.al],
     ...BG_PA.flatMap(c => [[`${c} งบตลอดสัญญา`, 15, p => p.L[c][0]], [`${c} ใช้แล้ว`, 15, p => p.L[c][1]], [`${c} PO ค้าง`, 13, p => p.L[c][2]]]),
     ['ยังใช้ได้ QPM + AN', 16, p => p.left], ...BG_PA.flatMap(c => [[`${c} งบ ${y}`, 14, p => p.Y[c][0]], [`${c} Actual ${y}`, 14, p => p.Y[c][1]]]),
     ...BG_LB.map(c => [`${c} ค่าแรง ${y}`, 14, p => p.has ? p.Y[c][2] : 'ไม่มีข้อมูล']), [`คงเหลือหลังหักค่าแรง ${y}`, 17, p => p.rem == null ? 'ไม่มีข้อมูล' : p.rem], [d.yrs[y].lab ? `คงเหลือสุทธิ ${y}` : `คงเหลือสุทธิ ${y} (ยังไม่หักค่าแรง)`, 17, p => p.net],
-    ...BG_PA.map(c => [`${c} Forecast ${fy}`, 15, p => p.F[c]]), [`Forecast ${fy} QPM + AN`, 17, p => p.f]];
+    ...BG_PA.map(c => [`${c} ใช้ได้${fl}`, 15, p => p.F[c]]), [`QPM + AN ใช้ได้${fl}`, 17, p => p.f], ...bgCols(d).map(k => [`QPM + AN ใช้ได้${k.n}`, 15, p => bgFut(p.rs, BG_PA, k.ys)])];
   ws.columns = C.map(c => ({ width: c[1] })); ws.addRow(C.map(c => c[0]));
-  rows.forEach(s => { const p = { s, ...bgCalc([s]) }; ws.addRow(C.map(c => c[2](p))); });
-  const t = { s: { c: `รวม ${rows.length} โครงการ`, n: '', o: '', en: '' }, ...bgCalc(rows) }; ws.addRow(C.map(c => c[2](t)));
+  rows.forEach(s => { const p = { s, rs: [s], ...bgCalc([s]) }; ws.addRow(C.map(c => c[2](p))); });
+  const t = { s: { c: `รวม ${rows.length} โครงการ`, n: '', o: '', en: '' }, rs: rows, ...bgCalc(rows) }; ws.addRow(C.map(c => c[2](t)));
   ws.eachRow((r, i) => r.eachCell({ includeEmpty: true }, c => { const hd = i === 1, tot = i === rows.length + 2; c.font = { name: 'Tahoma', size: 10, bold: hd || tot, color: { argb: hd ? 'FFFFFFFF' : 'FF2C2C2C' } }; if (typeof c.value === 'number') c.numFmt = '#,##0;[Red]-#,##0'; if (hd || tot) c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: hd ? 'FF2A5444' : 'FFEEF4EF' } }; if (hd) c.alignment = { wrapText: true, vertical: 'middle', horizontal: 'center' }; }));
   ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: C.length } };
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
