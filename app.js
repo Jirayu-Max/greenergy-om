@@ -107,13 +107,21 @@ function loadOpts() {
 }
 function saveOpts() { lsSave(OPT_KEY, JSON.stringify(options)); }
 
-// ── Work Order: เลขที่ใบสั่งงาน WO-YYMM-### (นับต่อเนื่องรายเดือน ใช้ร่วมกันทั้งบันทึกงานและ Plan PM&AN) ──
+// ── Work Order: เลขที่ใบสั่งงาน GRN-YYMM-### (นับต่อเนื่องรายเดือน ใช้ร่วมกันทั้งบันทึกงานและ Plan PM&AN) ──
+// v1.47: ขึ้นต้นด้วย GRN (เดิม WO) • เลข WO- เดิมยังอ่านได้ นับลำดับต่อกัน และค้นหาเจอ
+const WO_BASE = /^(?:WO|GRN)-(\d{4}-\d{3,})/;
+const woSeq = w => { const m = WO_BASE.exec(String(w || '')); return m ? m[1] : ''; };
 function woNext(dateStr, extra) {
-  const d = /^\d{4}-\d{2}/.test(dateStr || '') ? dateStr : today(), pre = `WO-${d.slice(2,4)}${d.slice(5,7)}-`;
-  const used = [...records, ...(ppmRecords || []), ...(extra || [])].map(r => String(r.workOrder || '')).filter(w => w.startsWith(pre)).map(w => parseInt(w.slice(pre.length), 10) || 0);
-  return pre + String(Math.max(0, ...used) + 1).padStart(3, '0');
+  const d = /^\d{4}-\d{2}/.test(dateStr || '') ? dateStr : today(), ym = `${d.slice(2,4)}${d.slice(5,7)}-`;
+  const used = [...records, ...(ppmRecords || []), ...(extra || [])].map(r => woSeq(r.workOrder)).filter(s => s.startsWith(ym)).map(s => parseInt(s.slice(ym.length), 10) || 0);
+  return `GRN-${ym}${String(used.reduce((a, b) => Math.max(a, b), 0) + 1).padStart(3, '0')}`;
 }
-// ── รูปแบบ Work Order: WO-ปปดด-ลำดับ-<รหัส Type of work>-<รหัส Project>-<Ref.code (ERP)> เช่น WO-2604-042-CMWTY-TAP-C-R1234 ──
+// คำค้นที่เป็นเลข: WO-2612-073-... หรือ GRN-2612-073-... → เทียบด้วยเลขลำดับ จึงหาเจอทั้งเลขเก่าและเลขใหม่
+function woHit(text, q) {
+  text = String(text).toLowerCase(); q = String(q || '').trim().toLowerCase(); if (text.includes(q)) return true;
+  const m = /^(?:wo|grn)-(\d{4}-\d{3,}|\d[\d-]*$)/.exec(q); return !!m && (text.includes('grn-' + m[1]) || text.includes('wo-' + m[1]));
+}
+// ── รูปแบบ: GRN-ปปดด-ลำดับ-<รหัส Type of work>-<รหัสโครงการ> • Corrective maintenance ใช้ Ref.code (ERP) • Plan PM & AN ใช้ Project code (OM) ──
 const WO_WORDS = { WARRANTY: 'WTY', WTY: 'WTY' };
 function woAutoCode(name, kind) {
   const s = String(name || '').trim(); if (!s) return '';
@@ -124,19 +132,18 @@ function woAutoCode(name, kind) {
   return words.map(w => WO_WORDS[w] || (/^\d+$/.test(w) ? w : w[0])).join('');
 }
 const woCodeMap = kind => ((options.woCodes || {})[kind]) || {};
-const woCode = (kind, name) => String(woCodeMap(kind)[name] || '').trim() || (kind === 'project' && String(((pjRecords || []).find(p => p.name === name) || {}).codeOm || '').trim().replace(/\s+/g, '-')) || woAutoCode(name, kind);
-const WO_BASE = /^(WO-\d{4}-\d{3,})/;
-const woRefCode = project => String(((pjRecords || []).find(p => p.name === project) || {}).refErp || '').trim().toUpperCase().replace(/\s+/g, '-');   // Ref.code (ERP) จาก Project list OM
-// ตัดรหัสที่ซ้ำกันออก เช่น Project code 2024OM-RYOBI + Ref.code RYOBI → ...-2024OM-RYOBI (ไม่ใช่ ...-2024OM-RYOBI-RYOBI)
-function woCompose(base, type, project) {
-  project = pjCanon(project); const out = [];
-  [woCode('type', type), woCode('project', project), woRefCode(project)].filter(Boolean).forEach(p => { const P = '-' + p.toUpperCase() + '-'; if (!out.some(o => ('-' + o.toUpperCase() + '-').includes(P))) out.push(p); });
-  return out.length ? `${base}-${out.join('-')}` : base;
+const woTypeCode = t => String(woCodeMap('type')[t] || '').trim() || woAutoCode(t, 'type');
+// รหัสโครงการจาก Project list OM: as = 'ref' → Ref.code (ERP), 'code' → Project code (OM) • ไม่มีรหัสนั้น → ใช้อีกรหัส แล้วจึงใช้ชื่อย่อ
+function woProjAuto(name, as) {
+  const p = (pjRecords || []).find(x => x.name === name) || {}, c = v => { const s = String(v || '').trim(); return /ยังไม่/.test(s) ? '' : s.toUpperCase().replace(/\s+/g, '-'); };
+  return (as === 'ref' ? c(p.refErp) || c(p.codeOm) : c(p.codeOm) || c(p.refErp)) || woAutoCode(name, 'project');
 }
+const woProjCode = (name, as) => String(woCodeMap('project')[name] || '').trim() || woProjAuto(name, as);
+function woCompose(base, type, project, as) { return [base, woTypeCode(type), woProjCode(pjCanon(project), as)].filter(Boolean).join('-'); }
 // เลขเดิมที่มีชื่อซ้ำท้าย (เช่น ...-2024OM-RYOBI-RYOBI) → ตัดส่วนที่ซ้ำออก (เลขลำดับและรหัสอื่นไม่เปลี่ยน)
 function woDedupe(wo) {
   const m = WO_BASE.exec(String(wo || '')); if (!m) return wo;
-  const seg = String(wo).slice(m[1].length).split('-').filter(Boolean);
+  const seg = String(wo).slice(m[0].length).split('-').filter(Boolean);
   for (let changed = true; changed;) {
     changed = false;
     for (let k = 1; k <= 3 && !changed; k++) {
@@ -145,28 +152,28 @@ function woDedupe(wo) {
       if (a === b) { seg.splice(-k, k); changed = true; }
     }
   }
-  return seg.length ? `${m[1]}-${seg.join('-')}` : m[1];
+  return seg.length ? `${m[0]}-${seg.join('-')}` : m[0];
 }
-// เลขที่พิมพ์เองแบบอื่นคงไว้ • ว่าง → ออกเลขใหม่ • รูปแบบ WO-ปปดด-### → คงเลขเดิม ต่อท้ายรหัสตาม Type of work / Project ปัจจุบัน
-function woFor(cur, dateStr, type, project, extra) {
-  const c = String(cur || '').trim(), m = WO_BASE.exec(c);
-  if (c && !m) return c;
-  return woCompose(m ? m[1] : woNext(dateStr, extra), type, project);
+// เลขที่พิมพ์เองแบบอื่นคงไว้ • ว่าง → ออกเลขใหม่ • รูปแบบ WO-/GRN-ปปดด-### → เป็น GRN คงเลขลำดับเดิม ต่อท้ายรหัสตาม Type of work / Project ปัจจุบัน
+function woFor(cur, dateStr, type, project, as, extra) {
+  const c = String(cur || '').trim(), s = woSeq(c);
+  if (c && !s) return c;
+  return woDedupe(woCompose(s ? 'GRN-' + s : woNext(dateStr, extra), type, project, as));
 }
-// สร้างเลขให้งานที่ยังไม่มี + ปรับเลขเดิมให้มีรหัส Type of work / Project ต่อท้าย (Plan PM&AN ก่อน แล้ว Corrective maintenance)
+// สร้างเลขให้งานที่ยังไม่มี + ปรับเลขเดิมเป็น GRN และรหัสต่อท้ายปัจจุบัน (Plan PM&AN ก่อน แล้ว Corrective maintenance)
 function woBackfill(quiet) {
-  const pp = ppmRecords || [], byPid = new Map(pp.map(p => [p.pid, p]));
+  const pp = ppmRecords || [], byPid = new Map(pp.map(p => [p.pid, p])), link = r => r.ppmPid != null ? byPid.get(r.ppmPid) : null;
   const order = (da, ia, db, ib) => String(da || '9999').localeCompare(String(db || '9999')) || (+ia || 0) - (+ib || 0);
+  const nP = p => woFor(p.workOrder, p.start, p.type, p.plant, 'code'), nR = r => { const p = link(r); return p ? nP(p) : woFor(r.workOrder, r.date || r.received, r.typeOfWork, r.project, 'ref'); };
   const newP = pp.filter(p => !p.workOrder).length, newR = records.filter(r => !r.workOrder).length;
-  const fixP = pp.filter(p => p.workOrder && woFor(p.workOrder, p.start, p.type, p.plant) !== p.workOrder).length;
-  const fixR = records.filter(r => r.workOrder && woFor(r.workOrder, r.date || r.received, r.typeOfWork, r.project) !== r.workOrder).length;
+  const fixP = pp.filter(p => p.workOrder && nP(p) !== p.workOrder).length, fixR = records.filter(r => r.workOrder && !(link(r) && !link(r).workOrder) && nR(r) !== r.workOrder).length;
   if (!newP && !newR && !fixP && !fixR) { if (!quiet) alert('เลข Work Order ของทุกงานเป็นรูปแบบล่าสุดแล้ว'); return; }
-  if (!confirm(`อัปเดตเลข Work Order\n\n• สร้างเลขใหม่ให้งานที่ยังไม่มี: Plan PM&AN ${newP} • Corrective maintenance ${newR}\n• ต่อท้ายรหัสงานและโครงการให้เลขเดิม: Plan PM&AN ${fixP} • Corrective maintenance ${fixR}\n\nรูปแบบ WO-ปปดด-###-รหัสงาน-รหัสโครงการ (เลขลำดับเดิมไม่เปลี่ยน)`)) return;
-  [...pp].sort((a, b) => order(a.start, a.pid, b.start, b.pid)).forEach(p => { p.workOrder = woFor(p.workOrder, p.start, p.type, p.plant); });
-  [...records].sort((a, b) => order(a.received || a.date, a.id, b.received || b.date, b.id)).forEach(r => {
-    const p = r.ppmPid != null && byPid.get(r.ppmPid);
-    r.workOrder = !r.workOrder && p && p.workOrder ? p.workOrder : woFor(r.workOrder, r.date || r.received, r.typeOfWork, r.project);
-  });
+  if (!confirm(`อัปเดตเลข Work Order\n\n• สร้างเลขใหม่ให้งานที่ยังไม่มี: Plan PM&AN ${newP} • Corrective maintenance ${newR}\n• ปรับเลขเดิมเป็นรูปแบบล่าสุด: Plan PM&AN ${fixP} • Corrective maintenance ${fixR}\n\nรูปแบบ GRN-ปปดด-###-รหัสงาน-รหัสโครงการ (เลขลำดับเดิมไม่เปลี่ยน)\nCorrective maintenance ใช้ Ref.code (ERP) • Plan PM&AN ใช้ Project code (OM)`)) return;
+  // เลข WO- ที่ลำดับชนกับเลข GRN ที่ออกไปแล้ว (เช่น เครื่องที่ยังเปิดหน้าเว็บรุ่นเก่า) → ออกเลขใหม่ ไม่ให้เลขซ้ำ
+  const taken = new Set([...pp, ...records].filter(r => /^GRN-/.test(r.workOrder || '')).map(r => woSeq(r.workOrder)));
+  const free = r => { const s = /^WO-/.test(r.workOrder || '') && woSeq(r.workOrder); if (s && taken.has(s)) r.workOrder = ''; };
+  [...pp].sort((a, b) => order(a.start, a.pid, b.start, b.pid)).forEach(p => { free(p); p.workOrder = nP(p); });
+  [...records].sort((a, b) => order(a.received || a.date, a.id, b.received || b.date, b.id)).forEach(r => { if (!link(r)) free(r); r.workOrder = nR(r); });
   ppmSaveStore(); save(); renderCur();
   toast(`อัปเดตเลข Work Order แล้ว ${newP + newR + fixP + fixR} งาน`);
 }
@@ -174,7 +181,7 @@ function woBackfill(quiet) {
 function woCodesOpen() {
   const types = uniq([...typesList(), ...DEFAULT_TYPES, ...(ppmRecords || []).map(p => p.type)]).sort((a, b) => a.localeCompare(b, 'th'));
   const projs = uniq([...records.map(r => r.project), ...(ppmRecords || []).map(p => p.plant), ...(options.project || []), ...(pjRecords || []).map(p => p.name)]).sort((a, b) => String(a).localeCompare(String(b), 'th'));
-  const rows = (kind, list) => list.map(n => `<tr><td>${esc(n)}</td><td><input type="text" class="wc-in" data-kind="${kind}" data-name="${esc(n)}" value="${esc(woCodeMap(kind)[n] || '')}" placeholder="${esc(woAutoCode(n, kind))}"></td></tr>`).join('');
+  const rows = (kind, list) => list.map(n => `<tr><td>${esc(n)}</td><td><input type="text" class="wc-in" data-kind="${kind}" data-name="${esc(n)}" value="${esc(woCodeMap(kind)[n] || '')}" placeholder="${esc(kind === 'type' ? woAutoCode(n, kind) : uniq([woProjAuto(n, 'ref'), woProjAuto(n, 'code')]).join(' | '))}"></td></tr>`).join('');
   $('wc-type').innerHTML = rows('type', types); $('wc-proj').innerHTML = rows('project', projs);
   $('wc-modal').classList.add('open');
 }
@@ -445,7 +452,7 @@ function refreshTypeFilter()  { msSet('f-type',   typesList(), fType); }
 function refreshOwnerFilter() { msSet('f-ownerf', uniq([...(options.owner||[]), ...records.map(r=>r.owner)]), fOwner); }
 function filtered() {
   return records.filter(r => {
-    if (srch   && !(JSON.stringify(r) + ' ' + cmProj(r.project)).toLowerCase().includes(srch.toLowerCase())) return false;
+    if (srch   && !woHit(JSON.stringify(r) + ' ' + cmProj(r.project), srch)) return false;
     if (fType.length  && !fType.includes(r.typeOfWork))      return false;
     if (fStat.length  && !fStat.includes(r.status))          return false;
     if (fPrio.length  && !fPrio.includes(r.priority))        return false;
@@ -731,7 +738,7 @@ function dataUnify() {
   if (nP || nW || nA || dd.del || dd.rn || nM || nO) ppmSaveStore();
   if (rP || rW || cO) save();
   if (oC) saveOpts();
-  const msg = [nO + pO + cO && `Owner ${nO + pO + cO} รายการ`, nP + rP && `ชื่อโครงการ ${nP + rP} งาน`, nM && `รวมงานเดิมเข้ากับรอบแผน ${nM} งาน`, nW + rW && `ตัดชื่อซ้ำในเลข WO ${nW + rW} งาน`, nA && `ชื่อ Activity ${nA} งาน`, dd.del && `รวมงานซ้ำ ${dd.del} งาน`, dd.rn && `เรียง Round ใหม่ ${dd.rn} งาน`].filter(Boolean);
+  const msg = [nO + pO + cO && `Owner ${nO + pO + cO} รายการ`, nP + rP && `ชื่อโครงการ ${nP + rP} งาน`, nM && `รวมงานเดิมเข้ากับรอบแผน ${nM} งาน`, nW + rW && `ตัดชื่อซ้ำในเลข Work Order ${nW + rW} งาน`, nA && `ชื่อ Activity ${nA} งาน`, dd.del && `รวมงานซ้ำ ${dd.del} งาน`, dd.rn && `เรียง Round ใหม่ ${dd.rn} งาน`].filter(Boolean);
   if (msg.length) toast('ปรับข้อมูลให้ตรงกัน: ' + msg.join(' • '));
 }
 
@@ -958,7 +965,7 @@ function saveRecord() {
   const isNew = !editId;
   const rec = {
     id:          editId || nextId++,
-    workOrder:   woFor($('f-wo').value, date || recv, tw, pj),
+    workOrder:   woFor($('f-wo').value, date || recv, tw, pj, editId && (records.find(x => x.id === editId) || {}).ppmPid != null ? 'code' : 'ref'),
     date,
     finish:      $('f-finish').value,
     received:    $('f-received').value,
@@ -1826,7 +1833,7 @@ function ppmRowHtml(k) {
     <div class="form-grid cols-4">
       ${g('PM&AN', ppmOptRow(`pp-type-${k}`,'ppmType','PM&AN'))}
       ${g('Activity', ppmOptRow(`pp-activity-${k}`,'ppmActivity','Activity',` onchange="ppmAutofillBOQ(${k})"`))}
-      ${g('Work Order (WO) <span class="lbl-hint">ว่าง = อัตโนมัติ</span>', `<input type="text" id="pp-wo-${k}" placeholder="WO-YYMM-001">`)}
+      ${g('Work Order (GRN) <span class="lbl-hint">ว่าง = อัตโนมัติ</span>', `<input type="text" id="pp-wo-${k}" placeholder="GRN-YYMM-001">`)}
       ${g('Round <span class="lbl-hint">(อัตโนมัติ)</span>', `<input type="text" id="pp-round-${k}" placeholder="อัตโนมัติ" readonly style="background:#f1efe9" title="ระบบให้เลขรอบเองตามวันที่ของงาน">`)}
       ${g('ปี (Year)', `<select id="pp-year-${k}"></select>`)}
       ${g('เดือน', `<select id="pp-month-${k}">${months}</select>`)}
@@ -1891,7 +1898,7 @@ function ppmProjectChange(el) {
 }
 function ppmFiltered() {
   return ppmRecords.filter(r => {
-    if (ppmSrch     && !(JSON.stringify(r) + ' ' + pmProj(r.plant)).toLowerCase().includes(ppmSrch.toLowerCase())) return false;
+    if (ppmSrch     && !woHit(JSON.stringify(r) + ' ' + pmProj(r.plant), ppmSrch)) return false;
     if (ppmYear     && r.year  !== +ppmYear)  return false;
     if (ppmMonth    && r.month !== +ppmMonth) return false;
     if (ppmType     && r.type  !== ppmType)   return false;
@@ -2109,7 +2116,7 @@ function savePpm() {
       ptype: $('pp-ptype').value.trim(), region: $('pp-region').value.trim(), province: $('pp-province').value.trim(),
       status: v('pp-status'),
     };
-    rec.workOrder = woFor(v('pp-wo'), rec.start, rec.type, rec.plant, out);
+    rec.workOrder = woFor(v('pp-wo'), rec.start, rec.type, rec.plant, 'code', out);
     if (old) Object.keys(old).forEach(key => { if (!(key in rec)) rec[key] = old[key]; });
     out.push(rec);
   });

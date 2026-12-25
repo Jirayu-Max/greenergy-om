@@ -97,7 +97,7 @@ function pvRender() {
   const q = pvSrch.trim().toLowerCase();
   const rows = inYear.filter(r => (!pvMonth || r.month === +pvMonth) && (!pvType || r.type === pvType) && (!pvAct || r.activity === pvAct)
     && (!pvStat || (pvStat === 'soon' ? pvState(r).soon : pvState(r).k === pvStat))
-    && (!q || [r.workOrder, r.activity, r.remark, r.operator, ...(r.subs || []).map(s => s.desc + ' ' + s.act)].join(' ').toLowerCase().includes(q)));
+    && (!q || woHit([r.workOrder, r.activity, r.remark, r.operator, ...(r.subs || []).map(s => s.desc + ' ' + s.act)].join(' '), q)));
   $('pv-count').textContent = rows.length + ' รายการ';
   // สรุป
   const done = rows.filter(r => ppmStatusOf(r) === 'เสร็จแล้ว').length;
@@ -433,7 +433,7 @@ function pvApplyImport() {
         activity: g.label, type: g.type, round: '', budget: 0, actual: 0, progress: 0, start: '', end: '', days: 0,
         team: '', operators: [], operator: '', remark: '', ptype: pj.type || '', region: pj.region || '', province: pj.province || '', status: 'ยังไม่เริ่ม',
         src: 'pmplan', ...pm };
-      r.workOrder = woFor('', r.planDate, r.type, r.plant, out); out.push(r); ppmRecords.push(r); nNew++;
+      r.workOrder = woFor('', r.planDate, r.type, r.plant, 'code', out); out.push(r); ppmRecords.push(r); nNew++;
     }
     pvRecalc(r);
   });

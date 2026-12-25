@@ -12,18 +12,19 @@ const dparse = s => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ''); return
 const dfmt = t => { const d = new Date(t); return d.getUTCFullYear() + '-' + String(d.getUTCMonth()+1).padStart(2,'0') + '-' + String(d.getUTCDate()).padStart(2,'0'); };
 
 // รวมงานจาก Plan PM&AN (AN / PPM) + งานทั่วไปจากบันทึกงาน (ไม่รวมรายการที่เคยซิงก์จาก PM&AN กันซ้ำ)
+// v1.47: project = ชื่อที่แสดงให้ตรงกับหน้างาน — PM & AN ใช้ Project code (OM) • งาน Corrective maintenance ใช้ Ref.code (ERP) • pjFull = ชื่อเต็มใน Project list OM
 function calItems() {
-  const out = [];
+  const out = [], memo = new Map(), nm = (n, as) => { if (!n) return ''; const k = as + '|' + n; if (!memo.has(k)) memo.set(k, pjLabelAs(n, as)); return memo.get(k); };
   (ppmRecords || []).forEach(r => {
     const s = dparse(r.start); if (s == null) return;
     let e = dparse(r.end); if (e == null || e < s) e = s + Math.max(0, (+r.days || 1) - 1) * DAYMS;
-    out.push({ src:'ppm', id:r.pid, start:s, end:e, project:r.plant||'', activity:r.activity||'', team:r.team||'', ops:opsOf(r), op:opsOf(r).join(', '), kind:r.type==='AN'?'an':'ppm', label:r.type||'PPM', wo:r.workOrder||'', done:ppmStatusOf(r)==='เสร็จแล้ว', wp:r.wp||{} });
+    out.push({ src:'ppm', id:r.pid, start:s, end:e, project:nm(r.plant,'code'), pjFull:r.plant||'', activity:r.activity||'', team:r.team||'', ops:opsOf(r), op:opsOf(r).join(', '), kind:r.type==='AN'?'an':'ppm', label:r.type||'PPM', wo:r.workOrder||'', done:ppmStatusOf(r)==='เสร็จแล้ว', wp:r.wp||{} });
   });
   (records || []).forEach(r => {
     if (r.ppmPid != null) return;
     const s = dparse(r.date); if (s == null) return;          // วันเริ่มในปฏิทิน = Start Plan
     let e = dparse(r.finish); if (e == null || e < s) e = s;
-    out.push({ src:'job', id:r.id, start:s, end:e, project:r.project||'', activity:(r.jobDescriptions&&r.jobDescriptions[0])||r.typeOfWork||'', team:'', ops:opsOf(r), op:opsOf(r).join(', '), kind:'gen', label:r.typeOfWork||'งานทั่วไป', wo:r.workOrder||'', done:r.status==='เสร็จแล้ว', wp:r.wp||{} });
+    out.push({ src:'job', id:r.id, start:s, end:e, project:nm(r.project,'ref'), pjFull:r.project||'', activity:(r.jobDescriptions&&r.jobDescriptions[0])||r.typeOfWork||'', team:'', ops:opsOf(r), op:opsOf(r).join(', '), kind:'gen', label:r.typeOfWork||'งานทั่วไป', wo:r.workOrder||'', done:r.status==='เสร็จแล้ว', wp:r.wp||{} });
   });
   return out;
 }
@@ -54,7 +55,7 @@ function renderCalendar() {
     h += `<div class="cal-cell${inM?'':' out'}${wk?' wkend':''}${calHol(dfmt(t))?' hol':''}${t===todayT?' today':''}" data-day="${t}">
       <div class="cal-dn">${d.getUTCDate()}${calHol(dfmt(t))?`<span class="cal-hol" title="${esc(calHol(dfmt(t)))}">🎌 ${esc(calHol(dfmt(t)))}</span>`:''}${day.length?`<span class="cal-cnt">${day.length}</span>`:''}</div>
       <div class="cal-items">${day.map(it => `<div class="cal-chip k-${it.kind}" draggable="true" data-src="${it.src}" data-id="${it.id}" data-day="${t}"
-        title="${esc(it.label+' • '+it.project+' • '+it.activity+' • Operator: '+(it.op||'-')+' • Subcontractor: '+(it.team||'-')+' • '+dfmt(it.start)+' → '+dfmt(it.end))}">
+        title="${esc(it.label+' • '+it.project+(it.pjFull!==it.project?' ('+it.pjFull+')':'')+' • '+it.activity+' • Operator: '+(it.op||'-')+' • Subcontractor: '+(it.team||'-')+' • '+dfmt(it.start)+' → '+dfmt(it.end))}">
         <b>${t>it.start?'◂ ':''}${esc(it.project)}</b><span>${esc(it.activity)}</span><em>${itOps(it,t).length?'👤 '+esc(itOps(it,t).join(', ')):'⚠ ไม่ระบุ Operator'}</em></div>`).join('')}</div></div>`;
   }
   $('cal-grid').innerHTML = h;
@@ -120,7 +121,7 @@ function cpTableHtml(days, y, m) {
         `${it.done ? '<span class="cp-donetag">✓ เสร็จเรียบร้อย</span>' : ''}${it.wo ? `<small class="cp-wo">${esc(it.wo)}</small>` : ''}` +
         `${dayOps ? `<span class="cp-daytag" title="ผู้ปฏิบัติวันนี้ต่างจากทั้งงาน">📅 ผู้ปฏิบัติเฉพาะวันนี้${canEd ? ` <a ${a} onclick="event.stopPropagation();calDayOpsReset(this)" title="กลับไปใช้ผู้ปฏิบัติตามงาน">↺ ใช้ตามงาน</a>` : ''}</span>` : ''}` +
         `${canEd ? `<button type="button" class="cp-offbtn" ${a} onclick="event.stopPropagation();calDayOff(this)" title="หยุดงานนี้เฉพาะวันนี้ (วันอื่นยังอยู่)">⛔ หยุดวันนี้</button>` : ''}</td>` +
-      `<td class="cp-prj cp-open" ${a}><span class="cp-plbl">Project</span>${esc(it.project || '-')}</td>` +
+      `<td class="cp-prj cp-open" ${a} title="${esc(it.pjFull)}"><span class="cp-plbl">Project</span>${esc(it.project || '-')}</td>` +
       Array.from({ length: CP_OPS }, (_, i) => `<td class="cp-op">${opSel(a, i, ops[i] || '', i === CP_OPS - 1 ? ops.slice(CP_OPS) : [], ops)}</td>`).join('') +
       `<td class="cp-team">${it.team ? `<span class="cp-pill" style="--c:${cpTeamColor(it.team)}">${esc(it.team)}</span>` : ''}</td>` +
       `<td class="cp-chk"><label class="cp-cb"><input type="checkbox" ${a}${wp.ok ? ' checked' : ''}${dis} onchange="calWpSet(this,'ok',this.checked)"><i></i></label></td>` +
@@ -303,19 +304,20 @@ document.addEventListener('click', e => {
 });
 function calShowItem(src, id, day) {
   const row = (k, v) => `<div class="cd-k">${k}</div><div class="cd-v">${v ? esc(v) : '<span style="color:#ccc">–</span>'}</div>`;
+  const full = (n, s) => n && n !== s ? row('ชื่อโครงการ', n) : '';
   let h = '';
   if (src === 'ppm') {
     const r = ppmRecords.find(x => String(x.pid) === String(id)); if (!r) return;
     calSel = { src, id: r.pid, ops: opsOf(r) };
-    $('cd-title').textContent = `🔧 ${r.type || 'PM&AN'} — ${r.plant}`;
-    h = row('Work Order', r.workOrder) + row('Project', r.plant) + row('Owner', r.owner) + row('Project Type', r.ptype) + row('Activity', r.activity) + row('Round', r.round) +
+    $('cd-title').textContent = `🔧 ${r.type || 'PM&AN'} — ${pmProj(r.plant)}`;
+    h = row('Work Order', r.workOrder) + row('Project', pmProj(r.plant)) + full(r.plant, pmProj(r.plant)) + row('Owner', r.owner) + row('Project Type', r.ptype) + row('Activity', r.activity) + row('Round', r.round) +
       row('Start → END', `${r.start || '-'} → ${r.end || '-'}  (${r.days || 0} วัน)`) + row('สถานะ', ppmStatusOf(r)) + row('Progress', Math.round((r.progress||0)*100) + '%') +
       row('BOQ / Actual (฿)', `${Math.round(r.budget||0).toLocaleString()} / ${Math.round(r.actual||0).toLocaleString()}`) + row('Subcontractor', r.team) + row('Operator', opsOf(r).join(', ')) + row('Remark', r.remark);
   } else {
     const r = records.find(x => String(x.id) === String(id)); if (!r) return;
     calSel = { src, id: r.id, ops: opsOf(r) };
-    $('cd-title').textContent = `📋 ${r.typeOfWork || 'งานทั่วไป'} — ${r.project}`;
-    h = row('Work Order', r.workOrder) + row('Project', r.project) + row('Owner', r.owner) + row('Type of work', r.typeOfWork) + row('Job Description', (r.jobDescriptions||[]).join(', ')) +
+    $('cd-title').textContent = `📋 ${r.typeOfWork || 'งานทั่วไป'} — ${cmProj(r.project)}`;
+    h = row('Work Order', r.workOrder) + row('Project', cmProj(r.project)) + full(r.project, cmProj(r.project)) + row('Owner', r.owner) + row('Type of work', r.typeOfWork) + row('Job Description', (r.jobDescriptions||[]).join(', ')) +
       row('Detail', detailsText(r).join('\n')) + row('Received Date', r.received) + row('Start Plan → Finish', `${r.date || '-'} → ${r.finish || '-'}`) + row('Operator', opsOf(r).join(', ')) +
       row('Priority / สถานะ', `${r.priority} / ${r.status}`) + row('SLA', slaEffective(r)) + row('Report#', r.report);
   }
@@ -371,7 +373,7 @@ function calEventOf(src, id) {
   const desc = [`Operator: ${it.ops.join(', ') || '-'}`, `ประเภท: ${it.label}`, `ช่วงงาน: ${dfmt(it.start)} – ${dfmt(it.end)}`];
   if (src === 'ppm') { const r = ppmRecords.find(x => String(x.pid) === String(id)) || {}; desc.push(`Subcontractor: ${r.team || '-'}`, `Round: ${r.round || '-'}`, `สถานะ: ${ppmStatusOf(r)} (${Math.round((r.progress||0)*100)}%)`); if (r.remark) desc.push(`หมายเหตุ: ${r.remark}`); }
   else { const r = records.find(x => String(x.id) === String(id)) || {}; desc.push(`Owner: ${r.owner || '-'}`, `Priority: ${r.priority || '-'}`, ...(r.details && r.details.length ? ['รายละเอียด: ' + detailsText(r).join(' / ')] : [])); }
-  return { it, title: `[${it.label}] ${it.project}${it.activity ? ' — ' + it.activity : ''}`, desc: desc.join('\n'), loc: it.project, uid: `${src}-${id}@greenergy-om` };
+  return { it, title: `[${it.label}] ${it.project}${it.activity ? ' — ' + it.activity : ''}`, desc: desc.join('\n'), loc: it.pjFull, uid: `${src}-${id}@greenergy-om` };
 }
 const ymd = t => dfmt(t).replace(/-/g, '');
 function calSendBlock() {
@@ -392,7 +394,7 @@ async function flowSend(ev, quiet) {
   const ops = ev.it.ops, em = opsEmails(ops); if (!em.length) { if (!quiet) alert('ยังไม่มีอีเมลของ Operator'); return false; }
   if (!quiet && opDir.sent && opDir.sent[ev.uid] && !confirm('งานนี้เคยส่งเข้า Calendar แล้ว ส่งซ้ำจะเกิดนัดหมายซ้ำ ต้องการส่งอีกครั้งหรือไม่?')) return false;
   const s = dfmt(ev.it.start), e = dfmt(ev.it.end);
-  const payload = { action: 'create', uid: ev.uid, title: ev.title, description: ev.desc, location: ev.loc, project: ev.it.project, activity: ev.it.activity, kind: ev.it.label, operators: ops, attendees: em, attendeesText: em.join(';'), organizer: opDir.organizer,
+  const payload = { action: 'create', uid: ev.uid, title: ev.title, description: ev.desc, location: ev.loc, project: ev.it.pjFull || ev.it.project, activity: ev.it.activity, kind: ev.it.label, operators: ops, attendees: em, attendeesText: em.join(';'), organizer: opDir.organizer,
     allDay: true, start: s, end: e, endExclusive: dfmt(ev.it.end + DAYMS), startDateTime: tzIso(s, '08:00'), endDateTime: tzIso(e, '17:00'), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone };
   try {
     await fetch(url, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify(payload) });
