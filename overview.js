@@ -129,7 +129,7 @@ function ovOpen(i) {
     ${ys.length ? `<div class="table-wrap"><table class="bg-t ov-pt"><thead><tr><th>งาน</th><th>ผรม.</th>${ys.map(y => `<th class="r">${y}</th>`).join('')}${ed ? '<th></th>' : ''}</tr></thead><tbody>${ovT.map(t => `<tr class="h"><td>${t}</td><td colspan="${ys.length + (ed ? 2 : 1)}"></td></tr>${ovKeys(r, px, t).map(line).join('')}`).join('')}</tbody></table></div>` : `<p class="bg-n">สัญญาหมดก่อนปี ${ny} จึงไม่มีปีข้างหน้าให้ใส่ราคา</p>`}
     <datalist id="ov-cons">${cons.map(c => `<option value="${esc(c)}">`).join('')}</datalist>
     <div class="ov-f"><label>หมายเหตุ<input type="text" id="ov-note" maxlength="300" value="${esc(px.note || '')}" placeholder="เช่น เลขที่ใบเสนอราคา"${dis}></label></div>
-    <h3>เทียบงบปีต่อปี</h3><div id="ov-cmp"></div>${px.at ? `<p class="bg-n">แก้ราคาล่าสุด ${esc(String(px.at).slice(0, 10))}${px.by ? ' โดย ' + esc(px.by) : ''}</p>` : ''}</div>
+    <h3>เทียบงบปีต่อปี</h3><div id="ov-cmp"></div>${px.at ? `<p class="bg-n">แก้ราคาล่าสุด ${esc(thaiDate(px.at))}${px.by ? ' โดย ' + esc(px.by) : ''}</p>` : ''}</div>
     <div class="modal-footer modal-footer-sticky">${ed ? '' : '<small>เฉพาะผู้ดูแลระบบแก้ราคาได้</small>'}<button type="button" class="btn-cancel" onclick="ovClose()">ปิด</button>${ed && ys.length ? '<button type="button" id="ov-save" class="btn-primary" onclick="ovSave()">💾 บันทึกราคา</button>' : ''}</div></div>`;
   OV.was = JSON.stringify(ovRead()); m.classList.add('open'); ovCompare();
 }

@@ -229,7 +229,9 @@ function slaEffective(r) {
   if (r.finish)    return r.finish <= r.slaDue ? SLA_MET : SLA_BREACH;
   return today() > r.slaDue ? SLA_BREACH : SLA_RUN;
 }
-function today() { return new Date().toISOString().slice(0,10); }
+// วันที่ตามเวลาไทย (UTC+7) — toISOString เป็นเวลาสากล ช่วง 00:00–07:00 จะได้วันเมื่อวาน
+const thaiDate = t => new Date(new Date(t).getTime() + 7 * 36e5).toISOString().slice(0, 10);
+function today() { return thaiDate(Date.now()); }
 
 // นับจาก Received Date (งานเก่าที่ยังไม่มี ใช้ Start Plan) ถึง Finish — ยังไม่มี Finish นับถึงวันนี้
 function daysPassed(r) {
