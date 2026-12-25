@@ -85,7 +85,7 @@ function cloudRefreshUI() {
 
 // ── ดึง/บันทึก ───────────────────────────────────────────────────
 async function cloudFetchAll() {
-  const { data, error } = await CLOUD.sb.from('app_data').select('key,value,version');
+  const { data, error } = await CLOUD.sb.from('app_data').select('key,value,version').neq('key', 'budget');   // งบประมาณโหลดเมื่อเปิดแท็บเท่านั้น
   if (error) throw error; return Object.fromEntries((data || []).map(r => [r.key, r]));
 }
 // เช็กเฉพาะเลขเวอร์ชัน (ไม่กี่ไบต์) แล้วโหลดเนื้อหาเฉพาะชุดที่เปลี่ยน — ประหยัดโควตา egress ของ Supabase
@@ -286,18 +286,20 @@ async function cloudForceUpload() {
   Object.keys(COL).forEach(k => { CLOUD.base[k] = '__force__'; }); for (const k of Object.keys(COL)) await cloudPush(k); toast('อัปโหลดทับแล้ว'); closeCloud();
 }
 // แท็บที่กำหนดสิทธิ์เข้าถึงได้ (null/ว่าง = ทุกแท็บ; admin เห็นทุกแท็บเสมอ)
-const ACCESS_TABS = [['dashboard', '📊 Dashboard'], ['worklog', '🔧 Corrective maintenance'], ['planpm', '📋 Plan PM & AN'], ['calendar', '🗓️ Calendar'], ['projects', '📑 Project list'], ['staff', '👥 รายชื่อพนักงาน'], ['welfare', '🎁 สวัสดิการ'], ['leave', '📅 ตารางลา']];
+const ACCESS_TABS = [['dashboard', '📊 Dashboard'], ['worklog', '🔧 Corrective maintenance'], ['planpm', '📋 Plan PM & AN'], ['calendar', '🗓️ Calendar'], ['projects', '📑 Project list'], ['budget', '💰 Budget control'], ['staff', '👥 รายชื่อพนักงาน'], ['welfare', '🎁 สวัสดิการ'], ['leave', '📅 ตารางลา']];
 const needSql = e => /admin_create_user|admin_set_password|admin_delete_user|password_changed|must_change_pw|display_name|tabs|schema cache|does not exist/i.test(e && e.message || '');
 const sqlHint = 'ยังไม่ได้ติดตั้งส่วนจัดการผู้ใช้ในฐานข้อมูล — ให้ผู้ดูแลรันไฟล์ cloud-users.sql ใน Supabase → SQL Editor ก่อน';
 function cloudApplyTabs(tabs) {
   const allow = CLOUD.role === 'admin' || !Array.isArray(tabs) || !tabs.length ? null : tabs;
-  document.querySelectorAll('.tab').forEach(t => { t.style.display = !allow || allow.includes(t.dataset.tab) ? '' : 'none'; });
-  if (allow && !allow.includes(curTab)) switchTab(allow[0]);
+  CLOUD.budget = CLOUD.role === 'admin' || (Array.isArray(tabs) && tabs.includes('budget'));   // v1.41: Budget control ต้องได้รับสิทธิ์โดยตรง (ไม่รวมใน "เห็นทุกแท็บ")
+  const show = k => k === 'budget' ? CLOUD.budget : !allow || allow.includes(k);
+  document.querySelectorAll('.tab').forEach(t => { t.style.display = show(t.dataset.tab) ? '' : 'none'; });
+  if (!show(curTab)) switchTab(allow ? allow[0] : 'dashboard');
   CLOUD.tabs = allow;
 }
 const genPw = () => { const c = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789', a = new Uint32Array(10); crypto.getRandomValues(a); return [...a].map(x => c[x % c.length]).join(''); };
-const tabChips = (sel, dis) => `<div class="u-tabs">${ACCESS_TABS.map(([k, n]) => `<label class="u-tab"><input type="checkbox" value="${k}"${!sel || !sel.length || sel.includes(k) ? ' checked' : ''}${dis ? ' disabled' : ''}><span>${n}</span></label>`).join('')}</div>`;
-const readTabs = box => { const all = [...box.querySelectorAll('.u-tab input')], on = all.filter(i => i.checked).map(i => i.value); return on.length === all.length ? null : on; };
+const tabChips = (sel, dis) => `<div class="u-tabs">${ACCESS_TABS.map(([k, n]) => `<label class="u-tab"><input type="checkbox" value="${k}"${(k === 'budget' ? dis || (sel || []).includes(k) : !sel || !sel.length || sel.includes(k)) ? ' checked' : ''}${dis ? ' disabled' : ''}><span>${n}</span></label>`).join('')}</div>`;
+const readTabs = box => { const all = [...box.querySelectorAll('.u-tab input')], on = all.filter(i => i.checked).map(i => i.value); return on.length === all.length - 1 && !on.includes('budget') ? null : on; };   // null = ทุกแท็บ ยกเว้น Budget control
 
 async function openUsers() {
   closeCloud();
@@ -314,7 +316,7 @@ async function openUsers() {
   }).join('')}</tbody></table>`;
   $('users-modal').classList.add('open');
 }
-function usersRoleChange(sel) { const box = sel.closest('tr, .u-newbox').querySelector('.u-tabs'); if (box) box.querySelectorAll('input').forEach(i => { i.disabled = sel.value === 'admin'; if (sel.value === 'admin') i.checked = true; }); }
+function usersRoleChange(sel) { const box = sel.closest('tr, .u-newbox').querySelector('.u-tabs'); if (box) box.querySelectorAll('input').forEach(i => { const wasAdmin = i.disabled; i.disabled = sel.value === 'admin'; if (i.disabled) i.checked = true; else if (wasAdmin && i.value === 'budget') i.checked = false; }); }   // ลดจากผู้ดูแล → ไม่ได้สิทธิ์ดูงบติดไป
 async function saveUsers() {
   for (const tr of document.querySelectorAll('#users-list tr[data-id]')) {
     const role = tr.querySelector('.u-role').value, box = tr.querySelector('.u-tabs'), upd = { role };

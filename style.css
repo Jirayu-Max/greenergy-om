@@ -1342,3 +1342,16 @@ html[data-view="phone"] .pv-det-in { position: sticky; left: 10px; max-width: ca
 .pp-sub-t input { width: 100%; box-sizing: border-box; padding: 5px 7px; border: 1px solid #d5d1c6; border-radius: 6px; font: inherit; }
 .pp-sub-t td:nth-child(3) { width: 26%; } .pp-sub-t input[type="date"] { min-width: 140px; }
 html[data-view="phone"] .pp-sub-t td:nth-child(3) { width: auto; }
+
+/* ── Budget control (v1.41) ── */
+.bg-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 14px; }
+.bg-head h3 { font-size: 16px; color: var(--primary); } #bg-tools { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; } .bg-act { margin-left: auto; display: inline-flex; gap: 8px; flex-wrap: wrap; }
+.bg-k { grid-template-columns: repeat(6, 1fr); } .kpi-value.bg-v { font-size: 23px; white-space: nowrap; } .bg-k .kpi-sub { font-size: 11px; color: #777; }
+.bg-2 { display: grid; grid-template-columns: 1.25fr 1fr; gap: 14px; margin-bottom: 14px; align-items: start; } .bg-2 > * { min-width: 0; }
+.bg-t { width: 100%; border-collapse: collapse; font-size: 13px; } .bg-t th, .bg-t td { padding: 7px 10px; border-bottom: 1px solid #ebe8df; text-align: left; }
+.bg-t .r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; } .bg-t .b { font-weight: 700; } .bg-t .neg, .bg-v.neg { color: var(--danger) !important; }
+.bg-t tr.h td { font-weight: 700; background: #f3f6f1; } .bg-t tr.sub td:first-child { padding-left: 24px; } .bg-t tr.t td { font-weight: 700; background: #e6efe8; } .bg-t tr.x td { color: #555; background: #faf8f3; }
+.bg-t td:first-child { min-width: 150px; } .bg-c { display: inline-block; min-width: 58px; color: #777; font-size: 12px; } .bg-n { font-size: 12px; color: #666; padding: 8px 12px; line-height: 1.6; } .bg-s { cursor: pointer; white-space: nowrap; }
+.bg-p tfoot td { position: sticky; bottom: 0; } .bg-empty { padding: 40px 16px; text-align: center; color: #666; } .bg-one { margin-bottom: 12px; font-size: 14px; }
+@media (max-width: 1100px) { .bg-2 { grid-template-columns: 1fr; } .bg-k { grid-template-columns: repeat(3, 1fr); } }
+html[data-view="tablet"] .bg-2, html[data-view="phone"] .bg-2 { grid-template-columns: 1fr; }
