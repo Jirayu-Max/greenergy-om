@@ -59,6 +59,8 @@ function ovCalc(r, ys, px = ovPx(r)) {
 }
 // สัญญามีผลในปีที่เลือก (หรือมีงบให้ใช้ในปีนั้น) • ทุกปีข้างหน้า = สัญญาใช้ต่อถึงปีแรกข้างหน้า
 const ovIn = r => r.z.tb > 0.5 || (OV.y === 'all' ? r.en >= BGT.d.ny + '-01-01' : r.en >= OV.y + '-01-01' && (!r.st || r.st <= OV.y + '-12-31'));
+// แสดงเฉพาะโครงการที่มีในไฟล์งบ (Budget control) หรือมีแผน (Plan PM & AN) หรือเคยใส่ราคา ผรม. ไว้ • byYear = นับแผนเฉพาะปีที่เลือก
+const ovHas = (r, byYear) => !!r.b || (byYear ? r.z.cnt.QPM + r.z.cnt.AN > 0 : Object.keys(r.a).length > 0) || Object.keys(ovPx(r).p || {}).length > 0;
 const ovLeft = r => r.en ? (Date.parse(r.en) - Date.parse(today())) / 864e5 + 1 : null;
 function ovLeftTx(r) {
   const n = ovLeft(r); if (n == null) return '-'; if (n <= 0) return 'หมดแล้ว';
@@ -80,13 +82,15 @@ function renderOverview() {
   const all = ovBuild(), cur = $('ov-owner').value, ys = ovYears(), fl = OV.y === 'all' ? 'ทุกปีข้างหน้า' : 'ปี ' + OV.y;
   $('ov-owner').innerHTML = '<option value="">ทุก Owner</option>' + uniq(all.map(r => r.o)).sort((a, b) => a.localeCompare(b, 'th')).map(o => `<option${o === cur ? ' selected' : ''}>${esc(o)}</option>`).join('');
   const q = $('ov-q').value.trim().toLowerCase(), en = $('ov-en').value, ss = $('ov-s').value;
+  const ovYr = !['off', 'na', ''].includes(en), hid = [];
   const rows = OV.rows = all.map(r => ({ ...r, left: ovLeft(r), z: ovCalc(r, ys) })).filter(r => {
     const L = r.left; if (cur && r.o !== cur || q && !(r.c + ' ' + r.n + ' ' + r.o + ' ' + ovCons(r).join(' ')).toLowerCase().includes(q)) return false;
     if (en === 'on' ? !(L > 0) : en === '1' ? !(L > 0 && L <= 366) : en === '3' ? !(L > 366 && L <= 1096) : en === '9' ? !(L > 1096) : en === 'off' ? !(L != null && L <= 0) : en === 'na' ? L != null : false) return false;
-    if (!['off', 'na', ''].includes(en) && !ovIn(r)) return false;   // แสดงตามปีที่เทียบงบ
-    return !ss || r.z.s === ss;
+    if (ovYr && !ovIn(r)) return false;   // แสดงตามปีที่เทียบงบ
+    if (ss && r.z.s !== ss) return false;
+    if (!ovHas(r, ovYr)) { hid.push(r.c); return false; }
+    return true;
   });
-  const ovYr = !['off', 'na', ''].includes(en);
   const [k, dir] = OV.sort, val = r => k === 'c' ? r.c : k === 'o' ? r.o : k === 'left' ? (r.left == null ? 1e9 : r.left) : k === 'q' ? r.z.cnt.QPM : k === 'a' ? r.z.cnt.AN : k === 'bq' ? r.z.bud.QPM || 0 : k === 'ba' ? r.z.bud.AN || 0 : k === 'cq' ? r.z.cost.QPM : k === 'ca' ? r.z.cost.AN : k === 'd' ? (r.z.diff == null ? 1e15 * dir : r.z.diff) : r.z.s;
   rows.sort((a, b) => { const x = val(a), y = val(b); return (typeof x === 'string' ? x.localeCompare(y, 'th') : x - y) * dir; });
   $('ov-count').textContent = rows.length + ' โครงการ';
@@ -106,7 +110,7 @@ function renderOverview() {
     ${th('c', 'Project', '')}${th('o', 'Owner', '')}${th('left', 'สัญญาเหลือ', '')}${th('q', 'QPM (ครั้ง)', '')}${th('a', 'AN (ครั้ง)', '')}${th('bq', 'งบ QPM')}${th('cq', 'ผรม. QPM')}${th('ba', 'งบ AN')}${th('ca', 'ผรม. AN')}${th('d', 'งบ − ผรม.')}${th('s', 'สถานะ', '')}</tr></thead><tbody>
     ${rows.map((r, i) => `<tr class="row-click" onclick="ovOpen(${i})"><td title="${esc(r.n)}"><b>${esc(r.c)}</b></td><td>${esc(r.o)}</td><td class="nw${r.left <= 0 && r.left != null ? ' neg' : r.left <= 366 && r.left != null ? ' ov-soon' : ''}">${ovLeftTx(r)}<br><small>${r.en ? 'ถึง ' + esc(r.en) : ''}</small></td><td>${acts(r, 'QPM')}</td><td class="ov-an">${acts(r, 'AN')}</td>${td(r.z.bud.QPM)}${cost(r, 'QPM')}${td(r.z.bud.AN)}${cost(r, 'AN')}${r.z.diff == null ? '<td class="r">–</td>' : td(r.z.diff, 'b')}<td>${ovChip(r.z.s)}</td></tr>`).join('') || '<tr><td colspan="11" class="bg-empty">ไม่พบโครงการตามตัวกรอง</td></tr>'}
     </tbody><tfoot><tr class="t"><td>รวม ${rows.length} โครงการ</td><td></td><td></td><td></td><td></td>${td(sum(r => r.z.bud.QPM))}${td(sum(r => r.z.cost.QPM))}${td(sum(r => r.z.bud.AN))}${td(sum(r => r.z.cost.AN))}${priced.length ? td(D) : '<td class="r">–</td>'}<td></td></tr></tfoot></table></div>
-    <p class="bg-n">งบ = งบที่ใช้ได้ของปีนั้นจาก Budget control (เฉลี่ยตามวันที่เหลือในสัญญา) • ผรม. = ราคารายปีของทุกงานรวมกัน • งบ − ผรม. เทียบเฉพาะปีและกลุ่มงาน (QPM / AN) ที่ใส่ราคาแล้ว</p></div>`;
+    <p class="bg-n">งบ = งบที่ใช้ได้ของปีนั้นจาก Budget control (เฉลี่ยตามวันที่เหลือในสัญญา) • ผรม. = ราคารายปีของทุกงานรวมกัน • งบ − ผรม. เทียบเฉพาะปีและกลุ่มงาน (QPM / AN) ที่ใส่ราคาแล้ว</p>${hid.length ? `<p class="bg-n">ไม่แสดง ${hid.length} โครงการที่มีใน Project list OM แต่ไม่มีทั้งงบและแผน${ovYr ? fl : ''}: ${esc(hid.join(', '))}</p>` : ''}</div>`;
 }
 function ovSort(k) { OV.sort = [k, OV.sort[0] === k ? -OV.sort[1] : 1]; renderOverview(); }
 function ovY(v) { OV.y = v === 'all' ? v : +v; renderOverview(); }
