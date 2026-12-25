@@ -1362,3 +1362,14 @@ html[data-view="phone"] .bg-p td:first-child { min-width: 110px; }
  .bg-empty { padding: 40px 16px; text-align: center; color: #666; } .bg-one { margin-bottom: 12px; font-size: 14px; }
 @media (max-width: 1100px) { .bg-2 { grid-template-columns: 1fr; } .bg-k { grid-template-columns: repeat(3, 1fr); } }
 html[data-view="tablet"] .bg-2, html[data-view="phone"] .bg-2 { grid-template-columns: 1fr; }
+
+/* ── ภาพรวมโครงการ (v1.43) ── */
+.ov-tl { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; } .ov-k { grid-template-columns: repeat(5, 1fr); }
+.ov-t td { vertical-align: top; } .ov-t small, .ov-m small { color: #777; font-weight: 400; } .ov-an { min-width: 260px; } .ov-soon { color: #9a6700; font-weight: 700; }
+.ov-a { display: inline-block; background: #eef3ec; border-radius: 6px; padding: 1px 7px; margin: 0 4px 4px 0; font-size: 12px; white-space: nowrap; }
+.ov-s { display: inline-block; border-radius: 10px; padding: 2px 9px; font-size: 12px; white-space: nowrap; background: #eceae4; color: #555; } .ov-s.g { background: #dcefe0; color: #1f5e36; } .ov-s.w { background: #fff4d6; color: #6b4a00; } .ov-s.r { background: #fbe0dc; color: #a11a0a; }
+.ov-m h3 { font-size: 14px; color: var(--primary); margin: 16px 0 8px; } .ov-i { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; } .ov-i > div { background: #f5f3ee; border-radius: 8px; padding: 8px 12px; } .ov-i small { display: block; font-size: 12px; }
+.ov-m { max-width: min(1240px, 96vw) !important; width: 96vw; } .ov-pt td { vertical-align: top; } .ov-pt td small { display: block; font-size: 11px; margin-top: 2px; } .ov-con { width: 160px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; font: inherit; } .ov-pt .btn-mini { white-space: nowrap; margin-top: 4px; }
+.ov-in { width: 100px; text-align: right; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; font: inherit; } .ov-in.bad { border-color: var(--danger); background: #fdecea; }
+.ov-f { display: grid; grid-template-columns: 1fr; gap: 12px; margin-top: 12px; } .ov-f label { font-size: 12px; color: #555; } .ov-f input { display: block; width: 100%; margin-top: 4px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px; font: inherit; font-size: 13px; }
+@media (max-width: 1100px) { .ov-k { grid-template-columns: repeat(3, 1fr); } } @media (max-width: 700px) { .ov-i, .ov-f { grid-template-columns: 1fr 1fr; } }

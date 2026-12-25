@@ -21,7 +21,7 @@ function bgParse(text) {
   const asof = String(D.bg.asof || '').slice(0, 10), year = +String(D.months[0]).slice(0, 4), last = D.months.length - 1;
   if (!/^\d{4}-\d\d-\d\d$/.test(asof) || !year) throw new Error('ไม่พบวันที่ของข้อมูลในไฟล์');
   const NY = +asof.slice(0, 4) + 1, day = x => Date.parse(x) / 864e5, isD = x => /^\d{4}-\d\d-\d\d$/.test(x || '');
-  const S = new Map(), site = i => { if (!S.has(i)) { const s = D.sites[i] || {}; S.set(i, { c: String(s.c || ''), n: String(s.n || ''), o: String(s.o || ''), en: '', b: {}, y: {}, f: {} }); } return S.get(i); };
+  const S = new Map(), site = i => { if (!S.has(i)) { const s = D.sites[i] || {}; S.set(i, { c: String(s.c || ''), n: String(s.n || ''), o: String(s.o || ''), no: (Array.isArray(s.nos) ? s.nos : []).map(String), en: '', b: {}, y: {}, f: {} }); } return S.get(i); };
   // ① ตลอดสัญญา: [งบ, ใช้แล้ว, PO ค้าง] • ④ f[ปี][รหัส]
   const recs = D.bg.recs, by = recs.map(() => []);
   D.bg.rows.forEach(r => { const used = (+r[4] || 0) + (+r[5] || 0), op = Math.max(0, (+r[3] || 0) - used); by[r[0]].push({ code: D.bg.codes[r[1]][0], b: +r[2] || 0, used, op, left: (+r[2] || 0) - used - op }); });
@@ -162,7 +162,7 @@ async function budgetLoad() {
       if (r.data) { BGT.d = r.data.value; BGT.ver = r.data.version; BGT.site = -1; }
     }
   } catch (e) { BGT.err = 'โหลดข้อมูลงบประมาณไม่สำเร็จ: ' + (e.message || e); }
-  BGT.busy = false; if (curTab === 'budget') renderBudget();
+  BGT.busy = false; if (curTab === 'budget') renderBudget(); if (curTab === 'overview') renderOverview();
 }
 async function budgetUpload(inp) {
   const f = inp.files[0]; inp.value = ''; if (!f || !bgAdmin()) return;
@@ -174,12 +174,14 @@ async function budgetUpload(inp) {
       const g = await CLOUD.sb.rpc('can_budget');                 // ยังไม่ได้รัน cloud-budget.sql → ห้ามอัปโหลด เพราะทุกคนที่ล็อกอินจะอ่านได้
       if (g.error || g.data !== true) { alert('ยังอัปโหลดไม่ได้ — ต้องรัน cloud-budget.sql ใน Supabase ก่อน เพื่อจำกัดสิทธิ์คนที่อ่านงบประมาณได้'); return; }
       const email = CLOUD.user.email, at = new Date().toISOString(); d.by = CLOUD.name || email; d.at = at;
-      const c = await CLOUD.sb.from('app_data').select('version').eq('key', 'budget').maybeSingle(); if (c.error) throw c.error;
+      const c = await CLOUD.sb.from('app_data').select('version,px:value->px').eq('key', 'budget').maybeSingle(); if (c.error) throw c.error;
+      if (c.data && c.data.px) d.px = c.data.px;                   // เก็บราคา ผรม. ที่ใส่ไว้ (ภาพรวมโครงการ)
       const r = c.data ? await CLOUD.sb.from('app_data').update({ value: d, version: c.data.version + 1, updated_by: email, updated_at: at }).eq('key', 'budget').eq('version', c.data.version).select('version')
         : await CLOUD.sb.from('app_data').insert({ key: 'budget', value: d, version: 1, updated_by: email }).select('version');
       if (r.error) throw r.error; if (!r.data || !r.data.length) throw new Error('มีคนอัปโหลดพร้อมกัน — ลองใหม่อีกครั้ง');
       BGT.ver = r.data[0].version;
     }
+    if (!bgCloud() && BGT.d && BGT.d.px) d.px = BGT.d.px;
     BGT.d = d; BGT.err = ''; BGT.site = -1; renderBudget(); toast(`อัปเดต Budget control แล้ว ${d.sites.length} โครงการ`);
   } catch (e) { alert('บันทึกไม่สำเร็จ: ' + (e.message || e)); }
 }
