@@ -25,10 +25,14 @@ function ovBuild() {
   // จับคู่งบ: รหัส OM ตรงกันก่อนทุกโครงการ → เลขโครงการ → Ref.code (งบ 1 ก้อนใช้กับโครงการเดียว)
   const list = (pjRecords || []).filter(p => p.name), got = new Map(), take = f => list.forEach(p => { if (got.has(p)) return; const i = f(p); if (i != null && !used.has(i)) { got.set(p, i); used.add(i); } });
   take(p => byC.get(ovNz(p.codeOm))); take(p => [p.noOm, p.noErp].map(x => byNo.get(String(x || '').trim())).find(x => x != null)); take(p => byC.get(ovNz(p.refErp)));
+  // สุดท้าย: รหัสเดียวกันแต่ไฟล์งบมี OM / ปี นำหน้า หรือมีวงเล็บต่อท้าย เช่น "OM CPT" = CPT, "OM TSR" = TSR (The Street) — ใช้เมื่อเหลือตรงกันงบเดียวเท่านั้น
+  const cut = x => ovNz(String(x || '').replace(/^\s*(20)?\d\dOM(RE)?[\s_-]*|^\s*O&?M[\s_-]+/i, '')), like = p => new Set([p.refErp, p.name].flatMap(x => [ovNz(x), cut(x), cut(String(x || '').replace(/\(.*?\)/g, ' '))]).filter(x => x.length > 1));
+  const cand = list.filter(p => !got.has(p)).map(p => { const w = like(p); return { p, m: S.map((s, i) => i).filter(i => !used.has(i) && w.has(cut(S[i].c))) }; });
+  cand.forEach(x => { if (x.m.length === 1 && cand.filter(y => y.m.includes(x.m[0])).length === 1) { got.set(x.p, x.m[0]); used.add(x.m[0]); } });
   const rows = list.map(p => {
     const i = got.get(p);
     const b = i == null ? null : S[i], end = /^\d{4}-\d\d-\d\d$/.test(p.stopOM || '') ? p.stopOM : '';
-    return { key: 'p' + p.pid, c: p.codeOm && !/ยังไม่/.test(p.codeOm) ? p.codeOm : p.refErp || pjShort(p.name) || p.name, n: p.name, o: p.owner || (b ? b.o : ''), st: p.startOM || '', en: end || (b ? b.en : ''), b, a: plan.get(p.name) || {} };
+    return { key: 'p' + p.pid, c: p.codeOm && !/ยังไม่/.test(p.codeOm) ? p.codeOm : p.refErp || pjShort(p.name) || p.name, n: p.name, o: p.owner || (b ? b.o : ''), st: p.startOM || '', en: end || (b ? b.en : ''), b, a: plan.get(p.name) || {}, cap: ovN(p.capacity) };
   });
   S.forEach((s, i) => { if (!used.has(i)) rows.push({ key: 's' + ovNz(s.c), c: s.c, n: s.n, o: s.o, st: '', en: s.en, b: s, a: {}, x: true }); });
   return rows;
@@ -61,6 +65,13 @@ function ovCalc(r, ys, px = ovPx(r)) {
 const ovIn = r => r.z.tb > 0.5 || (BGT.fy === 'all' ? r.en >= BGT.d.ny + '-01-01' : r.en >= BGT.fy + '-01-01' && (!r.st || r.st <= BGT.fy + '-12-31'));
 // แสดงเฉพาะโครงการที่มีในไฟล์งบ (Budget control) หรือมีแผน (Plan PM & AN) หรือเคยใส่ราคา ผรม. ไว้ • byYear = นับแผนเฉพาะปีที่เลือก
 const ovHas = (r, byYear) => !!r.b || (byYear ? r.z.cnt.QPM + r.z.cnt.AN > 0 : Object.keys(r.a).length > 0) || Object.keys(ovPx(r).p || {}).length > 0;
+// v1.50: หน้านี้แสดงเฉพาะโครงการที่อยู่ใน Project list OM และมีงาน QPM หรือ AN ในแผน
+const ovShow = r => !r.x && Object.keys(r.a).length > 0;
+function ovHidHtml() {
+  const H = BGT.hid || []; if (!H.length) return ''; const amt = r => r.b ? bgCalc([r.b]).tb : 0;
+  const part = (n, l) => l.length ? `<p><b>${n} (${l.length})</b>${l.some(amt) ? ` งบ QPM + AN รวม ${bgF(l.reduce((s, r) => s + amt(r), 0))}` : ''}: ${l.sort((p, q) => amt(q) - amt(p)).map(r => esc(r.c) + (amt(r) > 0.5 ? ` <small>${bgF(amt(r))}</small>` : '')).join(' • ')}</p>` : '';
+  return `<details class="bg-hid"><summary>ไม่นำมาแสดงและไม่รวมในยอด ${H.length} โครงการ</summary>${part('อยู่ใน Project list OM แต่ไม่มีงาน QPM / AN ใน Plan PM &amp; AN', H.filter(r => !r.x))}${part('อยู่ในไฟล์งบ แต่ไม่พบใน Project list OM', H.filter(r => r.x))}</details>`;
+}
 const ovLeft = r => r.en ? (Date.parse(r.en) - Date.parse(today())) / 864e5 + 1 : null;
 function ovLeftTx(r) {
   const n = ovLeft(r); if (n == null) return '-'; if (n <= 0) return 'หมดแล้ว';
@@ -159,11 +170,11 @@ function ovToCost() { const i = BGT.d.sites.indexOf(OV.cur.b); ovClose(); if (!O
 function overviewSheets(wb) {
   const fl = BGT.fy === 'all' ? 'ทุกปีข้างหน้า' : 'ปี ' + BGT.fy, R = OV.rows, fs = bgFYears(BGT.d).slice(0, 6), z0 = v => v == null ? 'ไม่พบงบ' : v;
   const sheet = (name, C, rows) => { const ws = wb.addWorksheet(name, { views: [{ state: 'frozen', xSplit: 1, ySplit: 1 }] }); ws.columns = C.map(c => ({ width: c[1] })); ws.addRow(C.map(c => c[0])); rows.forEach(r => ws.addRow(C.map(c => c[2](r))));
-    ws.eachRow((r, i) => r.eachCell({ includeEmpty: true }, c => { c.font = { name: 'Tahoma', size: 10, bold: i === 1, color: { argb: i === 1 ? 'FFFFFFFF' : 'FF2C2C2C' } }; if (typeof c.value === 'number') c.numFmt = '#,##0;[Red]-#,##0'; if (i === 1) { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2A5444' } }; c.alignment = { wrapText: true, vertical: 'middle', horizontal: 'center' }; } }));
+    ws.eachRow((r, i) => r.eachCell({ includeEmpty: true }, (c, j) => { c.font = { name: 'Tahoma', size: 10, bold: i === 1, color: { argb: i === 1 ? 'FFFFFFFF' : 'FF2C2C2C' } }; if (typeof c.value === 'number') c.numFmt = C[j - 1][3] || '#,##0;[Red]-#,##0'; if (i === 1) { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2A5444' } }; c.alignment = { wrapText: true, vertical: 'middle', horizontal: 'center' }; } }));
     ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: C.length } }; };
   const list = (r, t) => r.z.acts[t].filter(a => a.c).map(a => `${a.n} ${a.c}`).join(', ');
   bvSheet(sheet, bgHit());
-  sheet('Project Budget', [['Project', 24, r => r.c], ['ชื่อโครงการ', 42, r => r.n], ['Owner', 16, r => r.o], ['เริ่มสัญญา', 12, r => r.st], ['จบสัญญา', 12, r => r.en], ['สัญญาเหลือ', 14, ovLeftTx],  ['งบ QPM + AN ตลอดสัญญา', 16, r => z0(r.tb)], ['QPM + AN ที่ยังใช้ได้', 16, r => z0(r.tl)], [`QPM (ครั้ง) ${fl}`, 28, r => list(r, 'QPM')], [`AN (ครั้ง) ${fl}`, 44, r => list(r, 'AN')],
+  sheet('Project Budget', [['Project', 24, r => r.c], ['ชื่อโครงการ', 42, r => r.n], ['Owner', 16, r => r.o], ['เริ่มสัญญา', 12, r => r.st], ['จบสัญญา', 12, r => r.en], ['กำลังการผลิต (MW)', 13, r => r.cap || '', '0.0000'], ['สัญญาเหลือ', 14, ovLeftTx],  ['งบ QPM + AN ตลอดสัญญา', 16, r => z0(r.tb)], ['QPM + AN ที่ยังใช้ได้', 16, r => z0(r.tl)], [`QPM (ครั้ง) ${fl}`, 28, r => list(r, 'QPM')], [`AN (ครั้ง) ${fl}`, 44, r => list(r, 'AN')],
     [`งบ QPM ${fl}`, 14, r => z0(r.z.bud.QPM)], ['ผรม. QPM', 14, r => r.z.priced.QPM ? r.z.cost.QPM : ''], [`งบ AN ${fl}`, 14, r => z0(r.z.bud.AN)], ['ผรม. AN', 14, r => r.z.priced.AN ? r.z.cost.AN : ''], ['งบ − ผรม.', 14, r => r.z.diff == null ? '' : r.z.diff], ['สถานะ', 16, r => OV_S[r.z.s][0]], ['ผรม.', 30, r => ovCons(r).join(', ')], ['หมายเหตุ', 30, r => ovPx(r).note || '']], R);
   const L = R.flatMap(r => { const px = ovPx(r); return ovT.flatMap(t => ovKeys(r, px, t).map(k => ({ r, t, n: ovAct(k), con: ((px.p || {})[k] || {}).con || '', c: r.a[k] || {}, p: y => ovPrice(px, k, y) }))); });
   sheet('ราคา ผรม. รายปี', [['Project', 24, x => x.r.c], ['Owner', 16, x => x.r.o], ['QPM/AN', 9, x => x.t], ['งาน', 32, x => x.n], ['ผรม.', 26, x => x.con], ...fs.flatMap(y => [[`ครั้ง ${y}`, 9, x => x.c[y] || ''], [`ราคา ${y}`, 13, x => x.p(y) || '']])], L);

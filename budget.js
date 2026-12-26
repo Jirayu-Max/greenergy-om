@@ -92,7 +92,7 @@ function renderBudget() {
   if (!ys.includes(BGT.y)) BGT.y = d.year; if (BGT.fy !== 'all' && !fs.includes(BGT.fy)) BGT.fy = fs.includes(d.ny) ? d.ny : fs[0] || d.ny;
   const y = BGT.y, fy = BGT.fy, fl = bgFl(d, fy), view = BGT.view, proj = view === 'proj', ov = view === 'ov';
   $('bg-asof').textContent = `ข้อมูลถึง ${d.asof}${d.by ? ' • อัปโหลดโดย ' + d.by : ''}`;
-  BGT.all = ovBuild();
+  const every = ovBuild(); BGT.all = every.filter(ovShow); BGT.hid = every.filter(r => !ovShow(r));
   const cur = $('bg-owner').value; $('bg-owner').innerHTML = '<option value="">ทุก Owner</option>' + uniq(BGT.all.map(r => r.o)).sort((a, b) => a.localeCompare(b, 'th')).map(o => `<option${o === cur ? ' selected' : ''}>${esc(o)}</option>`).join('');
   $('bg-fy').innerHTML = '<option value="all">ปีข้างหน้า: ทุกปีรวมกัน</option>' + fs.map(x => `<option value="${x}">ปีข้างหน้า: ${x}</option>`).join(''); $('bg-fy').value = fy;
   $('ov-en').style.display = $('ov-s').style.display = proj ? '' : 'none'; $('bg-fy').style.display = ov ? 'none' : ''; $('bg-pick').style.display = ov ? '' : 'none';
@@ -112,7 +112,8 @@ function renderBudget() {
     ${card(`👷 ราคา ผรม. ${fl}`, tc, `ใส่ราคาแล้ว ${hit.filter(r => r.z.any).length} จาก ${hit.filter(ovIn).length} โครงการ`, 'blue')}
     ${card('⚖️ งบ − ผรม.', pr.length ? D : null, pr.length ? `เฉพาะที่ใส่ราคาแล้ว • เกินงบ ${over}` : 'ยังไม่มีราคาให้เทียบ', D < -0.5 ? 'danger' : 'moss')}
   </div>
-  ${proj ? ovHtml(list) : bgCostHtml(sites, t)}`}</div></div>`;
+  ${proj ? ovHtml(list) : bgCostHtml(sites, t)}`}${ovHidHtml()}</div></div>`;
+  $('bg-per').style.display = ov ? '' : 'none'; $('bg-per').innerHTML = ov ? BV.per : '';
 }
 function bgView(v) { BGT.view = v; renderBudget(); }
 function bgCostHtml(rows, t) {
