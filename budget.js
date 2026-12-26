@@ -113,7 +113,7 @@ function renderBudget() {
     ${card('⚖️ งบ − ผรม.', pr.length ? D : null, pr.length ? `เฉพาะที่ใส่ราคาแล้ว • เกินงบ ${over}` : 'ยังไม่มีราคาให้เทียบ', D < -0.5 ? 'danger' : 'moss')}
   </div>
   ${proj ? ovHtml(list) : bgCostHtml(sites, t)}`}${ovHidHtml()}</div></div>`;
-  $('bg-per').style.display = ov ? '' : 'none'; $('bg-per').innerHTML = ov ? BV.per : '';
+  if (ov) $('bg-count').textContent = BV.rows.length + ' โครงการ'; $('bg-per').style.display = ov ? '' : 'none'; $('bg-per').innerHTML = ov ? BV.per : '';
 }
 function bgView(v) { BGT.view = v; renderBudget(); }
 function bgCostHtml(rows, t) {
@@ -161,7 +161,7 @@ function bgCostHtml(rows, t) {
 }
 function bgPick(i) { BGT.site = i; BV.pk = ''; if (i >= 0) BGT.view = 'cost'; renderBudget(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
 function bgSort(k) { BGT.sort = [k, BGT.sort[0] === k ? -BGT.sort[1] : 1]; renderBudget(); }
-function bgClear() { $('bg-q').value = ''; $('bg-owner').value = ''; $('ov-en').value = 'on'; $('ov-s').value = ''; BGT.site = -1; BV.pk = ''; BV.r = null; BGT.fy = 0; renderBudget(); }
+function bgClear() { $('bg-q').value = ''; $('bg-owner').value = ''; $('ov-en').value = 'on'; $('ov-s').value = ''; BGT.site = -1; BV.pk = ''; BV.r = null; BV.end = false; BGT.fy = 0; renderBudget(); }
 function bgFy(v) { BGT.fy = v === 'all' ? v : +v; BGT.sort = ['f', -1]; renderBudget(); }   // เลือกปี → เรียงโครงการที่ใช้ได้มากสุดขึ้นก่อน
 function budgetTab() { switchTab('budget'); if (bgCloud() && bgCan() && !BGT.busy) budgetLoad(); }
 
