@@ -78,7 +78,19 @@ function bgHit() {
   return BGT.all.filter(r => (!one || r.b === one) && (!BV.pk || r.key === BV.pk) && (!o || r.o === o) && (!q || [r.c, r.n, r.o, r.b ? r.b.c + ' ' + r.b.n + ' ' + r.b.o : '', ...ovCons(r)].join(' ').toLowerCase().includes(q)));
 }
 // งบของโครงการที่ตรงตัวกรอง (ใช้ในมุมมอง Cost Code และ Excel) • Owner ใช้ชื่อเดียวกับ Project list OM
-function bgRows() { return BGT.d ? bgHit().filter(r => r.b).map(r => ({ ...r.b, o: r.o, ct: { st: r.st, en: r.en }, i: BGT.d.sites.indexOf(r.b) })) : []; }
+// v1.57: ข้อมูลงบของโครงการตามวิธีแบ่งงบที่เลือก ใช้ร่วมกันทุกมุมมอง ยอดรายปีและ Forecast จึงตรงกันเสมอ (งบตลอดสัญญา ใช้จริง ค่าแรง ไม่เปลี่ยน)
+const BG_EQ = new WeakMap();
+function bgS(r) {
+  if (!BV.eq || !r.b) return r.b;
+  const k = r.st + '|' + r.en, m = BG_EQ.get(r.b); if (m && m.k === k) return m.s;
+  const s = { ...r.b, y: { ...r.b.y }, f: {} }, amt = (c, h) => ((r.b.b[c] || [])[0] || 0) * h;
+  Object.keys(BGT.d.yrs).forEach(y => { const h = bvShare(r, +y), o = s.y[y] = { ...(r.b.y[y] || {}) }; BG_PA.forEach(c => { const v = o[c] || [0, 0, 0]; o[c] = [amt(c, h), v[1], v[2]]; }); });
+  bgFYears(BGT.d).forEach(y => { const h = bvShare(r, y); if (h) s.f[y] = Object.fromEntries(BG_PA.map(c => [c, amt(c, h)])); });
+  BG_EQ.set(r.b, { k, s }); return s;
+}
+const bgSite = r => ({ ...bgS(r), o: r.o, ct: { st: r.st, en: r.en }, i: BGT.d.sites.indexOf(r.b) });
+const bgMode = () => `<div class="bv-p" role="group" aria-label="วิธีแบ่งงบรายปี">${[[false, 'ตามไฟล์ Dashboard'], [true, 'หารเท่ากันทุกปี']].map(([v, n]) => `<button type="button" class="${BV.eq === v ? 'on' : ''}" aria-pressed="${BV.eq === v}" onclick="bvEq(${v})">${n}</button>`).join('')}</div>`;
+function bgRows() { return BGT.d ? bgHit().filter(r => r.b).map(bgSite) : []; }
 
 // ── แสดงผล ──
 function renderBudget() {
@@ -108,20 +120,20 @@ function renderBudget() {
     ${card('📚 งบตลอดสัญญาทั้งหมด', t.ab, `ทุก Cost Code • ใช้แล้ว ${bgPc(t.au, t.ab)}`)}
     ${card('💼 QPM + AN ที่ยังใช้ได้', t.left, `จากงบ ${bgF(t.tb)} • ใช้แล้ว ${bgPc(t.tu, t.tb)}`, 'moss')}
     ${card(`📉 คงเหลือสุทธิ ปี ${y}`, t.net, d.yrs[y].lab ? `หลังหักค่าแรงเหลือ ${bgF(t.rem)} แล้วหัก ผรม. และ Internal` : 'ยังไม่หักค่าแรง', t.net < -0.5 ? 'danger' : 'moss')}
-    ${card(`🔮 งบที่ใช้ได้${fl}`, t.f, 'Forecast QPM + AN', 'amber')}
+    ${card(`🔮 งบที่ใช้ได้${fl}`, t.f, 'Forecast QPM + AN' + (BV.eq ? ' • หารเท่ากันทุกปี' : ''), 'amber')}
     ${card(`👷 ราคา ผรม. ${fl}`, tc, `ใส่ราคาแล้ว ${hit.filter(r => r.z.any).length} จาก ${hit.filter(ovIn).length} โครงการ`, 'blue')}
     ${card('⚖️ งบ − ผรม.', pr.length ? D : null, pr.length ? `เฉพาะที่ใส่ราคาแล้ว • เกินงบ ${over}` : 'ยังไม่มีราคาให้เทียบ', D < -0.5 ? 'danger' : 'moss')}
   </div>
   ${proj ? ovHtml(list) : bgCostHtml(sites, t)}`}${ovHidHtml()}</div></div>`;
-  if (ov) $('bg-count').textContent = BV.rows.length + ' โครงการ'; $('bg-per').style.display = ov ? '' : 'none'; $('bg-per').innerHTML = ov ? BV.per : '';
+  if (ov) $('bg-count').textContent = BV.rows.length + ' โครงการ'; $('bg-per').innerHTML = ov ? BV.per : `<span>แบ่งงบ</span>${bgMode()}`;
 }
 function bgView(v) { BGT.view = v; renderBudget(); }
 // v1.55: ④ หักค่าแรง (I009001 + I009201) ของปีก่อนหน้าที่มีข้อมูล เฉพาะโครงการที่ยังมีสัญญาในปีที่เลือก • แก้ตัวเลขได้ (ลองคำนวณในหน้านี้ ไม่บันทึก)
-const bgLabKey = () => [BGT.fy, $('bg-q').value.trim(), $('bg-owner').value, BGT.site, BV.pk].join('|');
-function bgLabNext(rows) {
-  const d = BGT.d, fs = BGT.fy === 'all' ? bgFYears(d) : [BGT.fy], ly = Object.keys(d.yrs).map(Number).filter(y => d.yrs[y].lab && y < fs[0]).sort((a, b) => b - a)[0];
+const bgLabKey = (fy = BGT.fy) => [fy, $('bg-q').value.trim(), $('bg-owner').value, BGT.site, BV.pk].join('|');
+function bgLabNext(rows, fy = BGT.fy) {
+  const d = BGT.d, fs = fy === 'all' ? bgFYears(d) : [fy], ly = Object.keys(d.yrs).map(Number).filter(y => d.yrs[y].lab && y < fs[0]).sort((a, b) => b - a)[0];
   if (!ly) return { ly: null, def: null, n: 0, v: null };
-  const on = y => rows.filter(s => bvLive(s.ct, y, y)), def = fs.reduce((t, y) => t + (bgCalc(on(y), ly).lab || 0), 0), set = (BGT.labX || {})[bgLabKey()];
+  const on = y => rows.filter(s => bvLive(s.ct, y, y)), def = fs.reduce((t, y) => t + (bgCalc(on(y), ly).lab || 0), 0), set = (BGT.labX || {})[bgLabKey(fy)];
   return { ly, def, n: on(fs[0]).length, v: set == null ? def : set, set: set != null };
 }
 function bgLabSet(v) { const k = bgLabKey(), x = BGT.labX = BGT.labX || {}, n = parseFloat(String(v == null ? '' : v).replace(/,/g, '')); if (isFinite(n) && n >= 0) x[k] = n; else delete x[k]; renderBudget(); }
@@ -151,20 +163,20 @@ function bgCostHtml(rows, t) {
     <div class="table-card"><div class="table-header"><h3>② ปี ${y} <span class="hint">(${per})</span></h3></div><div class="table-wrap"><table class="bg-t"><thead><tr><th>รายการ</th><th class="r">งบ / Allocate</th><th class="r">Actual</th><th class="r">ต่าง</th></tr></thead><tbody>
       ${['QPM', 'AN'].map(x => yr(x, BG_G[x], 'h') + BG_G[x].map(c => yr(cd(c), [c], 'sub')).join('')).join('')}
       ${lb('ค่าแรง', t.lab, 'h')}${BG_LB.map(c => lb(cd(c), g.lab ? t.Y[c][2] : null, 'sub')).join('')}</tbody></table></div>
-      <p class="bg-n">งบรายปีเป็นการแบ่งรายได้ตามสัดส่วนงบในสัญญา ใช้วางแผนได้ แต่ไม่ใช่งบรายปีที่อนุมัติ</p></div>
+      <p class="bg-n">${BV.eq ? 'งบรายปี = งบตลอดสัญญา ÷ จำนวนปีของสัญญา' : 'งบรายปีเป็นการแบ่งรายได้ตามสัดส่วนงบในสัญญา'} ใช้วางแผนได้ แต่ไม่ใช่งบรายปีที่อนุมัติ</p></div>
     <div class="table-card"><div class="table-header"><h3>③ คงเหลือ <span class="hint">(${per})</span></h3>${pick('y', ys, y, 'เลือกปีของคงเหลือ')}</div><div class="table-wrap"><table class="bg-t"><tbody>
       ${st('งบ QPM + AN (I009004–I009007)', t.bud)}${st('หัก ค่าแรง (I009001 + I009201)', g.lab ? -t.lab : null)}${st('คงเหลือหลังหักค่าแรง', t.rem, 't')}
       ${st('หัก ผรม. (I009004 + I009006)', -sum(t.Y, BG_SUB, 1))}${st('หัก งาน Internal (I009005 + I009007)', -sum(t.Y, BG_INT, 1))}${st(g.lab ? 'คงเหลือสุทธิ' : 'คงเหลือสุทธิ (ยังไม่หักค่าแรง)', t.net, 't')}
       ${g.lab ? st('หัก ค่าแรงรหัสอื่น (ไม่รวม Monitor)', -t.other) + st('คงเหลือ ถ้านับค่าแรงรหัสอื่นด้วย', t.all, 'x') : ''}</tbody></table></div>${noLab}
       <p class="bg-n">เลือกปีแล้ว ② และตารางรายโครงการจะเปลี่ยนตามด้วย</p></div>
-    <div class="table-card"><div class="table-header"><h3>④ Forecast: งบที่ใช้ได้${fl}</h3></div><div class="table-wrap"><table class="bg-t"><tbody>
+    <div class="table-card"><div class="table-header"><h3>④ Forecast: งบที่ใช้ได้${fl} <span class="hint">(${BV.eq ? 'หารเท่ากันทุกปี' : 'ตามไฟล์ Dashboard'})</span></h3></div><div class="table-wrap"><table class="bg-t"><tbody>
       ${['QPM', 'AN'].map(x => st(x, sum(t.F, BG_G[x]), 'h') + BG_G[x].map(c => st(cd(c), t.F[c]).replace('<tr class="">', '<tr class="sub">')).join('')).join('')}${st('รวม QPM + AN', t.f, 't')}
       ${nx.ly ? `<tr><td>หัก ค่าแรง (I009001 + I009201)<br><small>${nx.set ? 'แก้เอง • ค่าเริ่มต้น ' + bgF(nx.def) + ' <button type="button" class="btn-mini" onclick="bgLabSet()">ใช้ค่าเริ่มต้น</button>' : `${nxTx} ของ ${nx.n} โครงการที่ยังมีสัญญา`}</small></td><td class="r neg">− <input type="text" inputmode="decimal" class="ov-in" aria-label="ค่าแรงที่นำมาหัก" value="${Math.round(nx.v).toLocaleString('en-US')}" onchange="bgLabSet(this.value)"></td></tr>${st('คงเหลือหลังหักค่าแรง', t.f - nx.v, 't')}` : st('หัก ค่าแรง (I009001 + I009201)', null)}</tbody></table></div>
-      <p class="bg-n">งบที่ยังใช้ได้หลังหัก PO ค้าง ณ ${d.asof} เฉลี่ยตามจำนวนวันที่เหลือในสัญญา • นับเฉพาะโครงการที่มีวันจบสัญญา และสัญญายังไม่หมด • ยังไม่รวมสัญญาใหม่หรือการต่อสัญญา${nx.ly ? `<br>ค่าแรงใช้ยอดจริงปี ${nx.ly} เฉพาะโครงการที่สัญญายังมีผลใน${fl}${fy === 'all' ? ' นับซ้ำทุกปีที่ยังมีสัญญา' : ''} • แก้ตัวเลขเพื่อลองคำนวณได้ (ไม่บันทึก)` : ''}</p></div>
+      <p class="bg-n">${BV.eq ? 'งบตลอดสัญญา ÷ จำนวนปีของสัญญา ไม่ได้หักยอดที่ใช้ไปแล้วหรือ PO ค้าง' : `งบที่ยังใช้ได้หลังหัก PO ค้าง ณ ${d.asof} เฉลี่ยตามจำนวนวันที่เหลือในสัญญา`} • นับเฉพาะโครงการที่มีวันจบสัญญา และสัญญายังไม่หมด • ยังไม่รวมสัญญาใหม่หรือการต่อสัญญา${nx.ly ? `<br>ค่าแรงใช้ยอดจริงปี ${nx.ly} เฉพาะโครงการที่สัญญายังมีผลใน${fl}${fy === 'all' ? ' นับซ้ำทุกปีที่ยังมีสัญญา' : ''} • แก้ตัวเลขเพื่อลองคำนวณได้ (ไม่บันทึก)` : ''}</p></div>
   </div>
   <div class="table-card bg-fu"><div class="table-header"><h3>📅 งบที่ใช้ได้ในปีข้างหน้า</h3><span class="hint">คลิกหัวปีเพื่อเลือกปีนั้น</span></div><div class="table-wrap"><table class="bg-t"><thead><tr><th>รายการ</th>${fc.map(k => k.y ? `<th class="r bg-s${k.y === fy ? ' on' : ''}" onclick="bgFy(${k.y})">${k.n}</th>` : `<th class="r">${k.n}</th>`).join('')}<th class="r bg-s${fy === 'all' ? ' on' : ''}" onclick="bgFy('all')">รวมทั้งหมด</th></tr></thead><tbody>
     ${['QPM', 'AN'].map(x => fr(x, BG_G[x], 'h') + BG_G[x].map(c => fr(cd(c), [c], 'sub')).join('')).join('')}${fr('รวม QPM + AN', BG_PA, 't')}</tbody></table></div>
-    <p class="bg-n">รวมทั้งหมดน้อยกว่า "QPM + AN ที่ยังใช้ได้" เพราะไม่นับสัญญาที่หมดก่อนปี ${d.ny} หรือไม่มีวันจบ และหักรหัสที่ใช้เกินงบออกแล้ว</p></div>
+    <p class="bg-n">${BV.eq ? 'หารเท่ากันทุกปี: งบตลอดสัญญา ÷ จำนวนปีของสัญญา ปีที่ไม่เต็มปีคิดตามจำนวนวัน' : `รวมทั้งหมดน้อยกว่า "QPM + AN ที่ยังใช้ได้" เพราะไม่นับสัญญาที่หมดก่อนปี ${d.ny} หรือไม่มีวันจบ และหักรหัสที่ใช้เกินงบออกแล้ว`}</p></div>
   <div class="table-card"><div class="table-header"><h3>รายโครงการ</h3><span class="hint">คลิกแถวเพื่อดูเฉพาะโครงการ • คลิกหัวตารางเพื่อเรียง</span></div><div class="table-wrap tbl-scroll"><table class="bg-t bg-p"><thead>
     <tr>${th('c', 'Project', '')}${th('o', 'Owner', '')}${th('en', 'จบสัญญา', '')}${th('ab', 'งบตลอดสัญญาทั้งหมด')}${th('tb', 'งบ QPM + AN')}${th('tu', 'ใช้แล้ว')}${th('left', 'ยังใช้ได้')}${th('bud', 'งบ ' + y)}${th('lab', 'ค่าแรง')}${th('rem', 'หลังหักค่าแรง')}${th('dir', 'ผรม. + Internal')}${th('net', 'สุทธิ ' + y)}${th('f', 'ใช้ได้' + fl)}</tr></thead><tbody>
     ${P.map(p => `<tr class="row-click" onclick="bgPick(${p.s.i})"><td title="${esc(p.s.n)}"><b>${esc(p.s.c || p.s.n)}</b></td><td>${esc(p.s.o)}</td><td class="nw">${esc(p.s.en) || '-'}</td>${td(p.ab)}${td(p.tb)}${td(p.tu)}${td(p.left)}${td(p.bud)}${td(p.lab)}${td(p.rem)}${td(p.dir)}${td(p.net, 'b')}${td(p.f)}</tr>`).join('') || '<tr><td colspan="13" class="bg-empty">ไม่พบโครงการตามตัวกรอง</td></tr>'}
@@ -217,13 +229,13 @@ async function budgetExport() {
   if (!BGT.d || !bgCan()) return;
   let X; try { X = await loadExcelJS(); } catch (e) { alert(e.message); return; }
   const wb = new X.Workbook(); overviewSheets(wb);
-  const d = BGT.d, y = BGT.y, fl = bgFl(d, BGT.fy), rows = bgRows(), ws = wb.addWorksheet('งบตาม Cost Code', { views: [{ state: 'frozen', xSplit: 1, ySplit: 1 }] });
+  const d = BGT.d, y = BGT.y, fl = bgFl(d, BGT.fy), rows = bgRows(), md = BV.eq ? ' (หารเท่ากัน)' : '', ws = wb.addWorksheet('งบตาม Cost Code', { views: [{ state: 'frozen', xSplit: 1, ySplit: 1 }] });
   const C = [['Project', 24, p => p.s.c], ['ชื่อโครงการ', 44, p => p.s.n], ['Owner', 18, p => p.s.o], ['จบสัญญา', 12, p => p.s.en],
     ['งบตลอดสัญญาทั้งหมด', 17, p => p.ab], ['ใช้แล้วทั้งหมด', 15, p => p.au], ['PO ค้างทั้งหมด', 14, p => p.ap], ['ยังใช้ได้ทั้งหมด', 16, p => p.al],
     ...BG_PA.flatMap(c => [[`${c} งบตลอดสัญญา`, 15, p => p.L[c][0]], [`${c} ใช้แล้ว`, 15, p => p.L[c][1]], [`${c} PO ค้าง`, 13, p => p.L[c][2]]]),
-    ['ยังใช้ได้ QPM + AN', 16, p => p.left], ...BG_PA.flatMap(c => [[`${c} งบ ${y}`, 14, p => p.Y[c][0]], [`${c} Actual ${y}`, 14, p => p.Y[c][1]]]),
+    ['ยังใช้ได้ QPM + AN', 16, p => p.left], ...BG_PA.flatMap(c => [[`${c} งบ ${y}${md}`, 14, p => p.Y[c][0]], [`${c} Actual ${y}`, 14, p => p.Y[c][1]]]),
     ...BG_LB.map(c => [`${c} ค่าแรง ${y}`, 14, p => p.has ? p.Y[c][2] : 'ไม่มีข้อมูล']), [`คงเหลือหลังหักค่าแรง ${y}`, 17, p => p.rem == null ? 'ไม่มีข้อมูล' : p.rem], [d.yrs[y].lab ? `คงเหลือสุทธิ ${y}` : `คงเหลือสุทธิ ${y} (ยังไม่หักค่าแรง)`, 17, p => p.net],
-    ...BG_PA.map(c => [`${c} ใช้ได้${fl}`, 15, p => p.F[c]]), [`QPM + AN ใช้ได้${fl}`, 17, p => p.f], ...bgCols(d).map(k => [`QPM + AN ใช้ได้${k.n}`, 15, p => bgFut(p.rs, BG_PA, k.ys)])];
+    ...BG_PA.map(c => [`${c} ใช้ได้${fl}${md}`, 15, p => p.F[c]]), [`QPM + AN ใช้ได้${fl}${md}`, 17, p => p.f], ...bgCols(d).map(k => [`QPM + AN ใช้ได้${k.n}${md}`, 15, p => bgFut(p.rs, BG_PA, k.ys)])];
   ws.columns = C.map(c => ({ width: c[1] })); ws.addRow(C.map(c => c[0]));
   rows.forEach(s => { const p = { s, rs: [s], ...bgCalc([s]) }; ws.addRow(C.map(c => c[2](p))); });
   const t = { s: { c: `รวม ${rows.length} โครงการ`, n: '', o: '', en: '' }, rs: rows, ...bgCalc(rows) }; ws.addRow(C.map(c => c[2](t)));

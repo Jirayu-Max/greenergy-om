@@ -51,9 +51,9 @@ function ovCalc(r, ys, px = ovPx(r)) {
     const ks = ovKeys(r, px, t), py = ys.filter(y => ks.some(k => ovPrice(px, k, y)));
     o.acts[t] = ks.map(k => ({ k, n: ovAct(k), c: ys.reduce((s, y) => s + ((r.a[k] || {})[y] || 0), 0) }));
     o.cnt[t] = o.acts[t].reduce((s, a) => s + a.c, 0);
-    o.bud[t] = r.b ? bgFut([r.b], BG_G[t], ys) : null; o.priced[t] = py.length > 0;
+    o.bud[t] = r.b ? bgFut([bgS(r)], BG_G[t], ys) : null; o.priced[t] = py.length > 0;
     o.cost[t] = ks.reduce((s, k) => s + ys.reduce((a, y) => a + ovPrice(px, k, y), 0), 0);
-    o.dt[t] = py.length && r.b ? bgFut([r.b], BG_G[t], py) - o.cost[t] : null;
+    o.dt[t] = py.length && r.b ? bgFut([bgS(r)], BG_G[t], py) - o.cost[t] : null;
     ks.forEach(k => { const m = ys.filter(y => (r.a[k] || {})[y] && !ovPrice(px, k, y)); if (m.length) o.miss.push(`${ovAct(k)} (${m.join(', ')})`); });
   });
   o.any = o.priced.QPM || o.priced.AN; o.tb = ovT.reduce((s, t) => s + (o.bud[t] || 0), 0); o.tc = o.cost.QPM + o.cost.AN;
