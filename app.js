@@ -1064,11 +1064,14 @@ function exportCSV() {
 function dl(blob, name) { const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; a.click(); }
 
 // ── Project list OM (CRUD + persistence) ──────────────────────
-const PJ_STATUSES = ['Start OM','Awaiting Handover','Renew OM 2026','PPM'];
+const PJ_STATUSES = ['Start OM','Awaiting Handover','Renew OM 2026','PPM','Stop'];
+// v1.53: เลยวัน Stop OM แล้ว → Status เป็น Stop เอง (วันสุดท้ายของสัญญายังไม่เปลี่ยน) • ใช้วันที่ตอนเปิดหน้า เพื่อไม่ให้ข้อมูลเปลี่ยนเองระหว่างซิงก์
+const PJ_NOW = today(), pjEnded = d => /^\d{4}-\d\d-\d\d$/.test(d || '') && d < PJ_NOW;
 function pjMigrate(p) {
   if (p.status==='รอ handover' || p.status==='รอ Handover') p.status = 'Awaiting Handover';
   if (p.status==='RENEW OM 2026') p.status = 'Renew OM 2026';
   if (p.status==='Stop OM') p.status = 'Start OM';
+  if (pjEnded(p.stopOM)) p.status = 'Stop';
   if (p.gps == null) p.gps = '';
   if (!Array.isArray(p.phones)) p.phones = [];
   if (!Array.isArray(p.emails)) p.emails = [];
@@ -1126,8 +1129,8 @@ function addContactVal(containerId, cls, val) { addContact(containerId, cls); co
 function collectContacts(cls) { return [...document.querySelectorAll('#proj-modal .'+cls)].map(i=>i.value.trim()).filter(Boolean); }
 
 function pjStatusChip(s) {
-  // Start OM=green, Awaiting Handover=gray, Renew OM 2026=blue, PPM=yellow
-  const m = {'Start OM':'b-done','Awaiting Handover':'b-pending','Renew OM 2026':'b-blue','PPM':'b-inprog'};
+  // Start OM=green, Awaiting Handover=gray, Renew OM 2026=blue, PPM=yellow, Stop=red
+  const m = {'Start OM':'b-done','Awaiting Handover':'b-pending','Renew OM 2026':'b-blue','PPM':'b-inprog','Stop':'b-high'};
   return s ? `<span class="badge ${m[s]||'b-medium'}">${esc(s)}</span>` : '<span style="color:#ccc">–</span>';
 }
 function fillDatalist(id, vals) {
@@ -1429,7 +1432,9 @@ function saveProj() {
   pjCalcStops(false);
   const name = $('p-name').value.trim();
   if (!name) { alert('กรุณาระบุชื่อ Project name'); return; }
-  const owner = $('p-owner').value.trim(), status = $('p-status').value.trim();
+  const owner = $('p-owner').value.trim(), was = (editPid && pjRecords.find(x => x.pid === editPid)) || {}, end = $('p-stop').value; let status = $('p-status').value.trim();
+  if (pjEnded(end)) { if (status !== 'Stop') toast('เลยวัน Stop OM แล้ว — Status เปลี่ยนเป็น Stop ให้'); status = 'Stop'; }
+  else if (status === 'Stop' && end && pjEnded(was.stopOM) && confirm('แก้วัน Stop OM เป็น ' + end + ' แล้ว แต่ Status ยังเป็น Stop\n\nเปลี่ยนเป็น Start OM เลยหรือไม่?')) status = 'Start OM';
   const numOr = (v)=>{ const f=parseFloat(v); return isNaN(f)?'' : (f===Math.trunc(f)?Math.trunc(f):f); };
   const rec = {
     pid: editPid || nextPid++,
