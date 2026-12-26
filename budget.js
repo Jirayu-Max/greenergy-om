@@ -2,7 +2,7 @@
 // ข้อมูลมาจากไฟล์ "OM Dashboard 20xx.html" (ผู้ดูแลอัปโหลด) → อ่านเฉพาะบรรทัด const D = {...} ด้วย JSON.parse (ไม่รันโค้ดในไฟล์)
 // เก็บเฉพาะยอดที่ใช้ในแถว 'budget' ของคลาวด์ — อ่านได้เฉพาะผู้ดูแลและผู้ที่ได้ติ๊กแท็บนี้ (cloud-budget.sql)
 // ห้ามเก็บลงเครื่อง (localStorage) และห้ามใส่ตัวเลขจริงในโค้ด เพราะ repo นี้เป็นสาธารณะ
-const BGT = { d: null, ver: null, err: '', busy: false, site: -1, sort: ['net', 1], y: 0, fy: 0 };   // y = ปีของ ② ③, fy = ปีข้างหน้าที่เลือก ('all' = ทุกปีข้างหน้ารวมกัน)
+const BGT = { d: null, ver: null, err: '', busy: false, site: -1, sort: ['net', 1], y: 0, fy: 0, view: 'ov', all: [] };   // y = ปีของ ② ③, fy = ปีข้างหน้าที่เลือก (ใช้ทั้งสองมุมมอง) ('all' = ทุกปีข้างหน้ารวมกัน)
 const BG_G = { QPM: ['I009004', 'I009005'], AN: ['I009006', 'I009007'], MT: ['I009001', 'I009201'] };   // I009010 Monitor ไม่นำมารวม
 const BG_N = { I009004: 'External (ผรม.)', I009005: 'Internal', I009006: 'External (ผรม.)', I009007: 'Internal', I009001: 'Maintenance', I009201: 'Maintenance (Manpower)' };
 const BG_PA = [...BG_G.QPM, ...BG_G.AN], BG_LB = BG_G.MT, BG_SUB = ['I009004', 'I009006'], BG_INT = ['I009005', 'I009007'], BG_MON = 'I009010';
@@ -70,31 +70,54 @@ const bgFl = (d, fy) => fy === 'all' ? `ปี ${d.ny} ขึ้นไป` : `�
 // คอลัมน์ปีข้างหน้า: 5 ปีแรกแยกรายปี ที่เหลือรวมเป็นก้อนเดียว
 function bgCols(d) { const fs = bgFYears(d), r = fs.slice(5); return [...fs.slice(0, 5).map(x => ({ n: 'ปี ' + x, ys: [x], y: x })), ...(r.length ? [{ n: `ปี ${r[0]} ขึ้นไป`, ys: r }] : [])]; }
 const bgFut = (sites, cs, ys) => sites.reduce((t, s) => t + ys.reduce((a, y) => a + (s.f[y] ? cs.reduce((b, c) => b + (s.f[y][c] || 0), 0) : 0), 0), 0);
-function bgRows() {
-  if (!BGT.d) return [];
-  const q = $('bg-q').value.trim().toLowerCase(), o = $('bg-owner').value;
-  return BGT.d.sites.map((s, i) => ({ ...s, i })).filter(s => (BGT.site < 0 || s.i === BGT.site) && (!o || s.o === o) && (!q || (s.c + ' ' + s.n + ' ' + s.o).toLowerCase().includes(q)));
+// ── v1.48: Budget control + ภาพรวมโครงการ อยู่แท็บเดียวกัน ──
+// ตัวกรอง (ค้นหา, Owner, ปีข้างหน้า) และการ์ดสรุปใช้ร่วมกัน • BGT.view: 'ov' = ภาพรวม (budgetview.js), 'proj' = Project Budget (overview.js), 'cost' = งบตาม Cost Code
+// โครงการทั้งหมดมาจาก ovBuild() ซึ่งจับคู่งบกับ Project list OM แล้ว — งบแต่ละก้อนอยู่ในแถวเดียวเสมอ ยอดรวมสองมุมมองจึงตรงกัน
+function bgHit() {
+  const q = $('bg-q').value.trim().toLowerCase(), o = $('bg-owner').value, one = BGT.site >= 0 ? BGT.d.sites[BGT.site] : null;
+  return BGT.all.filter(r => (!one || r.b === one) && (!BV.pk || r.key === BV.pk) && (!o || r.o === o) && (!q || [r.c, r.n, r.o, r.b ? r.b.c + ' ' + r.b.n + ' ' + r.b.o : '', ...ovCons(r)].join(' ').toLowerCase().includes(q)));
 }
+// งบของโครงการที่ตรงตัวกรอง (ใช้ในมุมมอง Cost Code และ Excel) • Owner ใช้ชื่อเดียวกับ Project list OM
+function bgRows() { return BGT.d ? bgHit().filter(r => r.b).map(r => ({ ...r.b, o: r.o, i: BGT.d.sites.indexOf(r.b) })) : []; }
 
 // ── แสดงผล ──
 function renderBudget() {
   const box = $('bg-body'); if (!box) return;
   const d = BGT.d, show = !!d && bgCan();
   $('bg-tools').style.display = show ? '' : 'none'; $('bg-up').style.display = bgAdmin() && bgCan() ? '' : 'none'; $('bg-exp').style.display = show ? '' : 'none';
-  if (!bgCan()) { $('bg-asof').textContent = ''; box.innerHTML = '<div class="bg-empty">🔒 คุณไม่มีสิทธิ์ดู Budget control — กรุณาแจ้งผู้ดูแลระบบ</div>'; return; }
+  if (!bgCan()) { $('bg-asof').textContent = ''; box.innerHTML = '<div class="bg-empty">🔒 คุณไม่มีสิทธิ์ดูหน้านี้ — กรุณาแจ้งผู้ดูแลระบบ</div>'; return; }
   if (BGT.ver === null && !d && bgCloud() && !BGT.err) { if (!BGT.busy) budgetLoad(); box.innerHTML = '<div class="bg-empty">กำลังโหลด…</div>'; return; }
   if (!d) { $('bg-asof').textContent = ''; box.innerHTML = `<div class="bg-empty">${BGT.err ? '⚠️ ' + esc(BGT.err) + ' <button type="button" class="btn-secondary" onclick="budgetLoad()">ลองใหม่</button>' : 'ยังไม่มีข้อมูลงบประมาณ' + (bgAdmin() ? ' — กด <b>📥 อัปโหลดไฟล์ Dashboard</b>' : ' — รอผู้ดูแลระบบอัปโหลด')}</div>`; return; }
-  const ys = Object.keys(d.yrs).map(Number).sort((a, b) => b - a), fs = bgFYears(d);
+  const ys = Object.keys(d.yrs).map(Number), fs = bgFYears(d);
   if (!ys.includes(BGT.y)) BGT.y = d.year; if (BGT.fy !== 'all' && !fs.includes(BGT.fy)) BGT.fy = fs.includes(d.ny) ? d.ny : fs[0] || d.ny;
-  const y = BGT.y, fy = BGT.fy, fl = bgFl(d, fy), g = d.yrs[y], per = `${PPM_MN[g.a + 1]}–${PPM_MN[g.z + 1]} ${y}`;
+  const y = BGT.y, fy = BGT.fy, fl = bgFl(d, fy), view = BGT.view, proj = view === 'proj', ov = view === 'ov';
   $('bg-asof').textContent = `ข้อมูลถึง ${d.asof}${d.by ? ' • อัปโหลดโดย ' + d.by : ''}`;
-  const os = uniq(d.sites.map(s => s.o)).filter(Boolean).sort((a, b) => a.localeCompare(b, 'th')), cur = $('bg-owner').value;
-  $('bg-owner').innerHTML = '<option value="">ทุก Owner</option>' + os.map(o => `<option${o === cur ? ' selected' : ''}>${esc(o)}</option>`).join('');
-  const fo = `<option value="all">งบที่ใช้ได้: ทุกปีข้างหน้า</option>` + fs.map(x => `<option value="${x}">งบที่ใช้ได้: ปี ${x}</option>`).join(""); $("bg-fy").innerHTML = fo; $('bg-fy').value = fy;
-  const rows = bgRows(), t = bgCalc(rows), one = BGT.site >= 0 ? d.sites[BGT.site] : null;
-  $('bg-count').textContent = rows.length + ' โครงการ';
+  BGT.all = ovBuild();
+  const cur = $('bg-owner').value; $('bg-owner').innerHTML = '<option value="">ทุก Owner</option>' + uniq(BGT.all.map(r => r.o)).sort((a, b) => a.localeCompare(b, 'th')).map(o => `<option${o === cur ? ' selected' : ''}>${esc(o)}</option>`).join('');
+  $('bg-fy').innerHTML = '<option value="all">ปีข้างหน้า: ทุกปีรวมกัน</option>' + fs.map(x => `<option value="${x}">ปีข้างหน้า: ${x}</option>`).join(''); $('bg-fy').value = fy;
+  $('ov-en').style.display = $('ov-s').style.display = proj ? '' : 'none'; $('bg-fy').style.display = ov ? 'none' : ''; $('bg-pick').style.display = ov ? '' : 'none';
+  const hit = bgHit().map(r => ({ ...r, left: ovLeft(r), z: ovCalc(r, ovYears()) })), sites = bgRows(), t = bgCalc(sites), one = bvOne() ? hit[0] || BGT.all.find(r => BV.pk ? r.key === BV.pk : r.b === d.sites[BGT.site]) : null;
+  $('bg-pick').innerHTML = '<option value="">ทุกโครงการ</option>' + BGT.all.filter(r => ovHas(r, false)).sort((a, b) => a.c.localeCompare(b.c, 'th')).map(r => `<option value="${esc(r.key)}"${one && r.key === one.key ? ' selected' : ''}>${esc(r.c)}</option>`).join('');
+  const list = ovFilter(hit), pr = hit.filter(r => r.z.diff != null), D = pr.reduce((s, r) => s + r.z.diff, 0), tc = hit.reduce((s, r) => s + r.z.tc, 0), over = hit.filter(r => r.z.s === 'over').length;
+  $('bg-count').textContent = (ov ? hit.filter(r => ovHas(r, false)).length : proj ? list.length : sites.length) + ' โครงการ';
+  const card = (l, v, s, c = '') => `<div class="kpi-card ${c}"><div class="kpi-label">${l}</div><div class="kpi-value bg-v${v < -0.5 ? ' neg' : ''}">${v == null ? '–' : bgF(v)}</div><div class="kpi-sub">${s}</div></div>`;
+  const vb = (v, n, s) => `<button type="button" role="tab" aria-selected="${v === view}" class="${v === view ? 'on' : ''}" onclick="bgView('${v}')"><b>${n}</b><small>${s}</small></button>`;
+  box.innerHTML = `<div class="bg-lay"><div class="bg-vs" role="tablist" aria-label="เลือกมุมมอง">${vb('ov', '📊 ภาพรวม', 'กราฟงบรายปี • อายุสัญญา • PM & AN ในสัญญา')}${vb('proj', '📈 Project Budget', 'สัญญา • งาน QPM / AN • ราคา ผรม. เทียบงบ')}${vb('cost', '💰 งบตาม Cost Code', 'งบ • ใช้จริง • ค่าแรง • Forecast')}</div><div class="bg-main">${one ? `<div class="bg-one">กำลังดูเฉพาะ <b>${esc(one.c)}</b> ${esc(one.n)} <button type="button" class="btn-mini" onclick="bvPick('')">✕ ดูทุกโครงการ</button></div>` : ''}
+  ${ov ? bvHtml(hit) : `<div class="bg-kt"><span>งบทั้งหมดในสัญญา</span><span>ปี ${y}</span><span>${fy === 'all' ? 'ทุกปีข้างหน้า' : 'ปีข้างหน้า ' + fy}</span></div>
+  <div class="kpi-grid bg-k">
+    ${card('📚 งบตลอดสัญญาทั้งหมด', t.ab, `ทุก Cost Code • ใช้แล้ว ${bgPc(t.au, t.ab)}`)}
+    ${card('💼 QPM + AN ที่ยังใช้ได้', t.left, `จากงบ ${bgF(t.tb)} • ใช้แล้ว ${bgPc(t.tu, t.tb)}`, 'moss')}
+    ${card(`📉 คงเหลือสุทธิ ปี ${y}`, t.net, d.yrs[y].lab ? `หลังหักค่าแรงเหลือ ${bgF(t.rem)} แล้วหัก ผรม. และ Internal` : 'ยังไม่หักค่าแรง', t.net < -0.5 ? 'danger' : 'moss')}
+    ${card(`🔮 งบที่ใช้ได้${fl}`, t.f, 'Forecast QPM + AN', 'amber')}
+    ${card(`👷 ราคา ผรม. ${fl}`, tc, `ใส่ราคาแล้ว ${hit.filter(r => r.z.any).length} จาก ${hit.filter(ovIn).length} โครงการ`, 'blue')}
+    ${card('⚖️ งบ − ผรม.', pr.length ? D : null, pr.length ? `เฉพาะที่ใส่ราคาแล้ว • เกินงบ ${over}` : 'ยังไม่มีราคาให้เทียบ', D < -0.5 ? 'danger' : 'moss')}
+  </div>
+  ${proj ? ovHtml(list) : bgCostHtml(sites, t)}`}</div></div>`;
+}
+function bgView(v) { BGT.view = v; renderBudget(); }
+function bgCostHtml(rows, t) {
+  const d = BGT.d, y = BGT.y, fy = BGT.fy, fs = bgFYears(d), ys = Object.keys(d.yrs).map(Number).sort((a, b) => b - a), fl = bgFl(d, fy), g = d.yrs[y], per = `${PPM_MN[g.a + 1]}–${PPM_MN[g.z + 1]} ${y}`;
   const td = (v, c = '') => `<td class="r${v < -0.5 ? ' neg' : ''} ${c}">${v == null ? '<small>ไม่มีข้อมูล</small>' : bgF(v)}</td>`;
-  const card = (l, v, s, c = '') => `<div class="kpi-card ${c}"><div class="kpi-label">${l}</div><div class="kpi-value bg-v${v < -0.5 ? ' neg' : ''}">${bgF(v)}</div><div class="kpi-sub">${s}</div></div>`;
   const pick = (k, list, v, lb) => `<select class="filter-sel" aria-label="${lb}" onchange="BGT.${k}=+this.value;renderBudget()">${list.map(x => `<option value="${x}"${x === v ? ' selected' : ''}>ปี ${x}</option>`).join('')}</select>`;
   const cd = c => `<span class="bg-c">${c}</span> ${BG_N[c]}`, sum = (T, cs, i) => cs.reduce((a, c) => a + (i == null ? T[c] : T[c][i]), 0);
   // ① ตลอดสัญญา
@@ -108,16 +131,7 @@ function renderBudget() {
   // รายโครงการ
   const [k, dir] = BGT.sort, P = rows.map(s => ({ s, ...bgCalc([s]) })).sort((a, b) => { const v = x => k === 'c' ? x.s.c : k === 'o' ? x.s.o : k === 'en' ? x.s.en : x[k] || 0; const p = v(a), q = v(b); return (typeof p === 'string' ? p.localeCompare(q, 'th') : p - q) * dir; });
   const th = (id, n, c = 'r') => `<th class="${c} bg-s" onclick="bgSort('${id}')">${n}${k === id ? (dir > 0 ? ' ▲' : ' ▼') : ''}</th>`;
-  box.innerHTML = `${one ? `<div class="bg-one">กำลังดู <b>${esc(one.c)}</b> ${esc(one.n)} <button type="button" class="btn-mini" onclick="bgPick(-1)">✕ ดูทุกโครงการ</button></div>` : ''}
-  <div class="kpi-grid bg-k">
-    ${card('📚 งบตลอดสัญญาทั้งหมด', t.ab, `ทุก Cost Code • ใช้แล้ว ${bgF(t.au)} (${bgPc(t.au, t.ab)})`)}
-    ${card('📘 งบตลอดสัญญา QPM + AN', t.tb, `ใช้แล้ว ${bgF(t.tu)} (${bgPc(t.tu, t.tb)})`)}
-    ${card('💼 QPM + AN ที่ยังใช้ได้', t.left, `หลังหัก PO ค้าง ${bgF(t.tp)}`, 'moss')}
-    ${card(`🧮 คงเหลือหลังหักค่าแรง ${y}`, t.rem, 'งบ QPM + AN − ค่าแรง', 'blue')}
-    ${card(`📉 คงเหลือสุทธิ ${y}`, t.net, g.lab ? 'หักค่า ผรม. และงาน Internal แล้ว' : 'ยังไม่หักค่าแรง', t.net < -0.5 ? 'danger' : 'moss')}
-    ${card(`🔮 งบที่ใช้ได้${fl}`, t.f, 'Forecast QPM + AN', 'amber')}
-  </div>
-  <div class="bg-2">
+  return `<div class="bg-2">
     <div class="table-card"><div class="table-header"><h3>① งบตลอดสัญญา เทียบ ผรม.</h3></div><div class="table-wrap"><table class="bg-t"><thead><tr><th>รายการ</th><th class="r">งบ</th><th class="r">ใช้แล้ว</th><th class="r">PO ค้าง</th><th class="r">ยังใช้ได้</th><th class="r">% ใช้</th></tr></thead><tbody>
       ${Object.keys(BG_G).filter(x => x !== 'MT').map(x => lr(x, BG_G[x], 'h') + BG_G[x].map(c => lr(cd(c), [c], 'sub')).join('')).join('')}${lr('รวม QPM + AN', BG_PA, 't')}
       ${lr('ผรม. ทั้งหมด (I009004 + I009006)', BG_SUB, 'x')}${lr('Internal ทั้งหมด (I009005 + I009007)', BG_INT, 'x')}
@@ -144,9 +158,9 @@ function renderBudget() {
     ${P.map(p => `<tr class="row-click" onclick="bgPick(${p.s.i})"><td title="${esc(p.s.n)}"><b>${esc(p.s.c || p.s.n)}</b></td><td>${esc(p.s.o)}</td><td class="nw">${esc(p.s.en) || '-'}</td>${td(p.ab)}${td(p.tb)}${td(p.tu)}${td(p.left)}${td(p.bud)}${td(p.lab)}${td(p.rem)}${td(p.dir)}${td(p.net, 'b')}${td(p.f)}</tr>`).join('') || '<tr><td colspan="13" class="bg-empty">ไม่พบโครงการตามตัวกรอง</td></tr>'}
     </tbody><tfoot><tr class="t"><td>รวม ${rows.length} โครงการ</td><td></td><td></td>${[t.ab, t.tb, t.tu, t.left, t.bud, t.lab, t.rem, t.dir, t.net, t.f].map(v => td(v)).join('')}</tr></tfoot></table></div></div>`;
 }
-function bgPick(i) { BGT.site = i; renderBudget(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+function bgPick(i) { BGT.site = i; BV.pk = ''; if (i >= 0) BGT.view = 'cost'; renderBudget(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
 function bgSort(k) { BGT.sort = [k, BGT.sort[0] === k ? -BGT.sort[1] : 1]; renderBudget(); }
-function bgClear() { $('bg-q').value = ''; $('bg-owner').value = ''; BGT.site = -1; BGT.fy = 0; renderBudget(); }
+function bgClear() { $('bg-q').value = ''; $('bg-owner').value = ''; $('ov-en').value = 'on'; $('ov-s').value = ''; BGT.site = -1; BV.pk = ''; BV.r = null; BGT.fy = 0; renderBudget(); }
 function bgFy(v) { BGT.fy = v === 'all' ? v : +v; BGT.sort = ['f', -1]; renderBudget(); }   // เลือกปี → เรียงโครงการที่ใช้ได้มากสุดขึ้นก่อน
 function budgetTab() { switchTab('budget'); if (bgCloud() && bgCan() && !BGT.busy) budgetLoad(); }
 
@@ -162,7 +176,7 @@ async function budgetLoad() {
       if (r.data) { BGT.d = r.data.value; BGT.ver = r.data.version; BGT.site = -1; }
     }
   } catch (e) { BGT.err = 'โหลดข้อมูลงบประมาณไม่สำเร็จ: ' + (e.message || e); }
-  BGT.busy = false; if (curTab === 'budget') renderBudget(); if (curTab === 'overview') renderOverview();
+  BGT.busy = false; if (curTab === 'budget') renderBudget();
 }
 async function budgetUpload(inp) {
   const f = inp.files[0]; inp.value = ''; if (!f || !bgAdmin()) return;
@@ -182,15 +196,16 @@ async function budgetUpload(inp) {
       BGT.ver = r.data[0].version;
     }
     if (!bgCloud() && BGT.d && BGT.d.px) d.px = BGT.d.px;
-    BGT.d = d; BGT.err = ''; BGT.site = -1; renderBudget(); toast(`อัปเดต Budget control แล้ว ${d.sites.length} โครงการ`);
+    BGT.d = d; BGT.err = ''; BGT.site = -1; renderBudget(); toast(`อัปเดตงบประมาณแล้ว ${d.sites.length} โครงการ`);
   } catch (e) { alert('บันทึกไม่สำเร็จ: ' + (e.message || e)); }
 }
 
-// ── Export Excel (ตามตัวกรอง) ──
+// ── Export Excel (ตามตัวกรอง): ไฟล์เดียว 4 ชีต ──
 async function budgetExport() {
   if (!BGT.d || !bgCan()) return;
   let X; try { X = await loadExcelJS(); } catch (e) { alert(e.message); return; }
-  const d = BGT.d, y = BGT.y, fl = bgFl(d, BGT.fy), rows = bgRows(), wb = new X.Workbook(), ws = wb.addWorksheet('Budget control', { views: [{ state: 'frozen', xSplit: 1, ySplit: 1 }] });
+  const wb = new X.Workbook(); overviewSheets(wb);
+  const d = BGT.d, y = BGT.y, fl = bgFl(d, BGT.fy), rows = bgRows(), ws = wb.addWorksheet('งบตาม Cost Code', { views: [{ state: 'frozen', xSplit: 1, ySplit: 1 }] });
   const C = [['Project', 24, p => p.s.c], ['ชื่อโครงการ', 44, p => p.s.n], ['Owner', 18, p => p.s.o], ['จบสัญญา', 12, p => p.s.en],
     ['งบตลอดสัญญาทั้งหมด', 17, p => p.ab], ['ใช้แล้วทั้งหมด', 15, p => p.au], ['PO ค้างทั้งหมด', 14, p => p.ap], ['ยังใช้ได้ทั้งหมด', 16, p => p.al],
     ...BG_PA.flatMap(c => [[`${c} งบตลอดสัญญา`, 15, p => p.L[c][0]], [`${c} ใช้แล้ว`, 15, p => p.L[c][1]], [`${c} PO ค้าง`, 13, p => p.L[c][2]]]),
@@ -203,6 +218,6 @@ async function budgetExport() {
   ws.eachRow((r, i) => r.eachCell({ includeEmpty: true }, c => { const hd = i === 1, tot = i === rows.length + 2; c.font = { name: 'Tahoma', size: 10, bold: hd || tot, color: { argb: hd ? 'FFFFFFFF' : 'FF2C2C2C' } }; if (typeof c.value === 'number') c.numFmt = '#,##0;[Red]-#,##0'; if (hd || tot) c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: hd ? 'FF2A5444' : 'FFEEF4EF' } }; if (hd) c.alignment = { wrapText: true, vertical: 'middle', horizontal: 'center' }; }));
   ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: C.length } };
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-  a.download = `Budget control_${d.asof}.xlsx`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 800);
-  toast(`Export Budget control ${rows.length} โครงการแล้ว`);
+  a.download = `Budget control_${today()}.xlsx`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 800);
+  toast(`Export แล้ว: Project Budget ${OV.rows.length} • Cost Code ${rows.length} โครงการ`);
 }

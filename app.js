@@ -2188,7 +2188,7 @@ function switchTab(tab) {
 }
 function renderCur() {
   ({dashboard:renderDashboard, worklog:renderWorkLog, calendar:(window.renderCalendar||(()=>{})),
-    projects:renderProjects, budget:renderBudget, overview:renderOverview, planpm:renderPlanPM, staff:renderStaff, leave:renderLeave}[curTab]||(()=>{}))();
+    projects:renderProjects, budget:renderBudget, planpm:renderPlanPM, staff:renderStaff, leave:renderLeave}[curTab]||(()=>{}))();
 }
 
 // ── Helpers ───────────────────────────────────────────────────

@@ -284,13 +284,13 @@ async function cloudForceUpload() {
   Object.keys(COL).forEach(k => { CLOUD.base[k] = '__force__'; }); for (const k of Object.keys(COL)) await cloudPush(k); toast('อัปโหลดทับแล้ว'); closeCloud();
 }
 // แท็บที่กำหนดสิทธิ์เข้าถึงได้ (null/ว่าง = ทุกแท็บ; admin เห็นทุกแท็บเสมอ)
-const ACCESS_TABS = [['dashboard', '📊 Dashboard'], ['worklog', '🔧 Corrective maintenance'], ['planpm', '📋 Plan PM & AN'], ['calendar', '🗓️ Calendar'], ['projects', '📑 Project list'], ['budget', '💰 Budget control + 📈 ภาพรวมโครงการ'], ['staff', '👥 รายชื่อพนักงาน'], ['leave', '📅 ตารางลา']];
+const ACCESS_TABS = [['dashboard', '📊 Dashboard'], ['worklog', '🔧 Corrective maintenance'], ['planpm', '📋 Plan PM & AN'], ['calendar', '🗓️ Calendar'], ['projects', '📑 Project list'], ['budget', '💰 Budget control'], ['staff', '👥 รายชื่อพนักงาน'], ['leave', '📅 ตารางลา']];
 const needSql = e => /admin_create_user|admin_set_password|admin_delete_user|password_changed|must_change_pw|display_name|tabs|schema cache|does not exist/i.test(e && e.message || '');
 const sqlHint = 'ยังไม่ได้ติดตั้งส่วนจัดการผู้ใช้ในฐานข้อมูล — ให้ผู้ดูแลรันไฟล์ cloud-users.sql ใน Supabase → SQL Editor ก่อน';
 function cloudApplyTabs(tabs) {
   const allow = CLOUD.role === 'admin' || !Array.isArray(tabs) || !tabs.length ? null : tabs;
   CLOUD.budget = CLOUD.role === 'admin' || (Array.isArray(tabs) && tabs.includes('budget'));   // v1.41: Budget control ต้องได้รับสิทธิ์โดยตรง (ไม่รวมใน "เห็นทุกแท็บ")
-  const show = k => k === 'budget' || k === 'overview' ? CLOUD.budget : !allow || allow.includes(k);
+  const show = k => k === 'budget' ? CLOUD.budget : !allow || allow.includes(k);
   document.querySelectorAll('.tab').forEach(t => { t.style.display = show(t.dataset.tab) ? '' : 'none'; });
   if (!show(curTab)) switchTab(allow ? allow[0] : 'dashboard');
   CLOUD.tabs = allow;
