@@ -1257,9 +1257,10 @@ function alertGo(n) { pSrch = n; $('pj-srch').value = n; renderProjects(); }
 function renderProjects() {
   renderAlertCenter();
   const rows = pjFiltered();
-  const totCap = rows.reduce((s,p)=>s+(typeof p.capacity==='number'?p.capacity:(parseFloat(p.capacity)||0)),0);
-  $('pj-total').textContent   = rows.length;
-  $('pj-cap').textContent     = totCap.toFixed(2);
+  // จำนวนโปรเจกต์และกำลังผลิตรวม = Start OM + Renew OM 2026 + PPM เท่านั้น (v1.52)
+  const live = rows.filter(p => ['Start OM', 'Renew OM 2026', 'PPM'].includes(p.status)), mw = l => l.reduce((s, p) => s + (typeof p.capacity === 'number' ? p.capacity : (parseFloat(p.capacity) || 0)), 0);
+  $('pj-total').textContent   = live.length; $('pj-total-s').textContent = `Start OM + Renew + PPM • ทุกสถานะ ${rows.length}`;
+  $('pj-cap').textContent     = mw(live).toFixed(2); $('pj-cap-s').textContent = `MW • ทุกสถานะ ${mw(rows).toFixed(2)}`;
   $('pj-startom').textContent = rows.filter(p=>p.status==='Start OM').length;
   $('pj-hand').textContent    = rows.filter(p=>p.status==='Awaiting Handover').length;
   $('pj-renew').textContent   = rows.filter(p=>p.status==='Renew OM 2026').length;

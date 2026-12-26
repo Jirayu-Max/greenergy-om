@@ -37,6 +37,8 @@ function bvChart(Y) {
 }
 
 const bvMw = v => v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: v < 1 ? 4 : 2 });
+// สัญญามีผลอย่างน้อยบางส่วนของช่วงปี a–z (ไม่มีวันจบ = ไม่นับ, ไม่มีวันเริ่ม = ถือว่าเริ่มแล้ว)
+const bvIn = (r, a, z) => bvD(r.en) && r.en >= a + '-01-01' && (!bvD(r.st) || r.st <= z + '-12-31');
 function bvHtml(hit) {
   const d = BGT.d, ay = bvAll(d), lo = ay[0], hi = ay[ay.length - 1];
   if (!BV.r) BV.r = [lo, Math.min(hi, d.ny + 4)]; BV.r = [Math.max(lo, Math.min(BV.r[0], hi)), Math.min(hi, Math.max(BV.r[1], lo))]; if (BV.r[0] > BV.r[1]) BV.r.reverse();
@@ -44,15 +46,16 @@ function bvHtml(hit) {
   const L = BV.rows = rows.map(r => { const t = r.b ? bgCalc([r.b]) : null, n = bvLen(r), act = bvActs(r); return { ...r, nm: r.n, t, n, act, ab: t ? t.ab : 0, tb: t ? t.tb : 0, tl: t ? t.left : 0, avg: t && n ? t.tb / Math.max(n, 1) : null, rg: ys.reduce((s, y) => s + bvYear([r], y).bud, 0) }; });
   const Y = ys.map(y => bvYear(rows, y)), sum = f => Y.reduce((s, o) => s + (f(o) || 0), 0), T = bgCalc(rows.filter(r => r.b).map(r => r.b));
   const card = (l, v, s, c = '') => `<div class="kpi-card ${c}"><div class="kpi-label">${l}</div><div class="kpi-value bg-v">${v}</div><div class="kpi-sub">${s}</div></div>`;
-  const cnt = (r, t) => r.act.filter(x => x.t === t).reduce((s, x) => s + x.c, 0), o = one && L[0], left = L.filter(r => r.left > 0), lens = left.filter(r => r.n);
+  const cnt = (r, t) => r.act.filter(x => x.t === t).reduce((s, x) => s + x.c, 0), o = one && L[0], left = L.filter(r => r.left > 0), pn = `ปี ${a}${z > a ? '–' + z : ''}`,
+    inn = L.filter(r => bvIn(r, a, z)), lens = inn.filter(r => r.n), mw = l => bvMw(l.reduce((s, r) => s + r.cap, 0));   // การ์ดสัญญาและกำลังการผลิตนับตามช่วงปีที่เลือก
   const cards = o ? [
     card('📄 สัญญา', bvLenTx(o.n), `${esc(o.st) || 'ไม่มีวันเริ่ม'} ถึง ${esc(o.en) || 'ไม่มีวันจบ'} • ${o.left == null ? 'ไม่ทราบวันจบ' : o.left > 0 ? 'เหลือ ' + ovLeftTx(o) : 'หมดแล้ว'}`, o.left > 0 && o.left <= 366 ? 'amber' : 'blue'),
     card('⚡ กำลังการผลิต', o.cap ? bvMw(o.cap) + ' MW' : '–', o.cap ? `${(o.cap * 1000).toLocaleString('en-US', { maximumFractionDigits: 2 })} kW` : 'ยังไม่ใส่ใน Project list OM', 'moss'),
     card('📅 งบ QPM + AN เฉลี่ยปีละ', o.avg == null ? '–' : bgF(o.avg), o.avg == null ? (o.t ? 'ไม่ทราบอายุสัญญา' : '') : o.n < 1 ? 'สัญญาไม่ถึง 1 ปี' : `งบตลอดสัญญา ${bgF(o.tb)} ÷ ${o.n.toFixed(1)} ปี`, 'amber'),
     card('🛠️ PM & AN ในสัญญา', `${cnt(o, 'QPM') + cnt(o, 'AN')} ครั้ง`, `QPM ${cnt(o, 'QPM')} • AN ${cnt(o, 'AN')}`, 'moss')
   ] : [
-    card('📄 สัญญาที่ยังไม่หมด', left.length, lens.length ? `จาก ${rows.length} โครงการ • เฉลี่ยสัญญาละ ${bvLenTx(lens.reduce((s, r) => s + r.n, 0) / lens.length)}` : `จาก ${rows.length} โครงการ`, 'blue'),
-    card('⚡ กำลังการผลิต', bvMw(left.reduce((s, r) => s + r.cap, 0)) + ' MW', `สัญญาที่ยังไม่หมด ${left.length} โครงการ • ทั้งหมด ${bvMw(rows.reduce((s, r) => s + r.cap, 0))} MW`, 'moss'),
+    card(`📄 สัญญาที่มีผล ${pn}`, inn.length, `ยังไม่หมดวันนี้ ${left.length}${lens.length ? ` • เฉลี่ยสัญญาละ ${bvLenTx(lens.reduce((s, r) => s + r.n, 0) / lens.length)}` : ''}`, 'blue'),
+    card(`⚡ กำลังการผลิต ${pn}`, mw(inn) + ' MW', `จาก ${inn.length} สัญญา • ยังไม่หมดวันนี้ ${mw(left)} MW`, 'moss'),
     card(`📅 งบ QPM + AN ปี ${a}${z > a ? '–' + z : ''}`, bgF(sum(x => x.bud)), Y.length ? `เฉลี่ยปีละ ${bgF(sum(x => x.bud) / Y.length)}` : '', 'amber'),
     card(`🛠️ PM & AN ปี ${a}${z > a ? '–' + z : ''}`, (sum(x => x.cQ) + sum(x => x.cA)).toLocaleString('en-US') + ' ครั้ง', `QPM ${sum(x => x.cQ).toLocaleString('en-US')} • AN ${sum(x => x.cA).toLocaleString('en-US')}`, 'moss')
   ];
