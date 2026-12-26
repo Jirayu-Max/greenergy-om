@@ -12,11 +12,21 @@ function bvActs(r) {
   const a = bvD(r.st) ? +r.st.slice(0, 4) : 0, z = bvD(r.en) ? +r.en.slice(0, 4) : 9999;
   return Object.keys(r.a).map(k => { const y = {}; Object.keys(r.a[k]).forEach(x => { if (+x >= a && +x <= z) y[x] = r.a[k][x]; }); return { k, t: k.split('|')[0], n: ovAct(k), y, c: Object.values(y).reduce((s, v) => s + v, 0) }; }).filter(x => x.c).sort((p, q) => (p.t === q.t ? q.c - p.c || p.n.localeCompare(q.n) : p.t === 'QPM' ? -1 : 1));
 }
+// v1.56: วิธีแบ่งงบรายปี — BV.eq = หารเท่ากันทุกปี (งบตลอดสัญญา ÷ จำนวนปีของสัญญา) • ปกติ = ตามไฟล์ Dashboard
+try { BV.eq = localStorage.getItem('om_bv_eq') === '1'; } catch (e) { }
+function bvEq(on) { BV.eq = on; try { localStorage.setItem('om_bv_eq', on ? '1' : '0'); } catch (e) { } renderBudget(); }
+function bvShare(r, y) {   // ปีเต็ม = 1 ส่วนเท่ากันทุกปี (ไม่ขึ้นกับปีอธิกสุรทิน) ปีไม่เต็มคิดตามวัน
+  if (bvLen(r) == null) return 0; const s = Date.parse(r.st), e = Date.parse(r.en) + 864e5;
+  const part = k => { const p = Date.parse(k + '-01-01'), q = Date.parse((k + 1) + '-01-01'); return Math.max(0, Math.min(e, q) - Math.max(s, p)) / (q - p); };
+  let t = 0; for (let k = +r.st.slice(0, 4); k <= +r.en.slice(0, 4); k++) t += part(k); return part(y) / t;
+}
+const bvDf = o => o.act == null ? null : o.bud - o.act;   // + เหลือ, − เกินงบ
 // ยอดของปี y รวมทุกโครงการใน rows
 function bvYear(rows, y) {
   const past = !!BGT.d.yrs[y], o = { y, past, QPM: 0, AN: 0, act: past ? 0 : null, px: null, cQ: 0, cA: 0 };
   rows.forEach(r => {
-    ovT.forEach(t => { if (r.b) BG_G[t].forEach(c => { if (past) { const v = (r.b.y[y] || {})[c]; if (v) { o[t] += v[0]; o.act += v[1]; } } else o[t] += (r.b.f[y] || {})[c] || 0; }); });
+    const sh = BV.eq && r.b ? bvShare(r, y) : 0;
+    ovT.forEach(t => { if (r.b) BG_G[t].forEach(c => { const v = (r.b.y[y] || {})[c]; if (past && v) o.act += v[1]; o[t] += BV.eq ? ((r.b.b[c] || [])[0] || 0) * sh : past ? (v ? v[0] : 0) : (r.b.f[y] || {})[c] || 0; }); });
     const px = ovPx(r); Object.keys(px.p || {}).forEach(k => { const v = ovPrice(px, k, y); if (v) o.px = (o.px || 0) + v; });
     Object.keys(r.a).forEach(k => { const n = r.a[k][y] || 0; if (k.startsWith('QPM|')) o.cQ += n; else o.cA += n; });
   });
@@ -46,7 +56,8 @@ function bvHtml(hit) {
   const d = BGT.d, ay = bvAll(d), lo = ay[0], hi = ay[ay.length - 1];
   if (!BV.r) BV.r = [lo, Math.min(hi, d.ny + 4)]; BV.r = [Math.max(lo, Math.min(BV.r[0], hi)), Math.min(hi, Math.max(BV.r[1], lo))]; if (BV.r[0] > BV.r[1]) BV.r.reverse();
   const [a, z] = BV.r, ys = ay.filter(y => y >= a && y <= z), rows = hit.filter(r => ovHas(r, false)), one = bvOne() ? rows[0] : null;
-  const L = BV.rows = rows.map(r => { const t = r.b ? bgCalc([r.b]) : null, n = bvLen(r), act = bvActs(r); return { ...r, nm: r.n, t, n, act, ab: t ? t.ab : 0, tb: t ? t.tb : 0, tl: t ? t.left : 0, avg: t && n ? t.tb / Math.max(n, 1) : null, rg: ys.reduce((s, y) => s + bvYear([r], y).bud, 0) }; });
+  const py = ys.filter(y => d.yrs[y]);
+  const L = BV.rows = rows.map(r => { const t = r.b ? bgCalc([r.b]) : null, n = bvLen(r), act = bvActs(r), yy = Object.fromEntries(ys.map(y => [y, bvYear([r], y)])); return { ...r, nm: r.n, t, n, act, yy, ab: t ? t.ab : 0, tb: t ? t.tb : 0, tl: t ? t.left : 0, avg: t && n ? t.tb / Math.max(n, 1) : null, rg: ys.reduce((s, y) => s + yy[y].bud, 0), ...Object.fromEntries(py.map(y => ['d' + y, r.b ? bvDf(yy[y]) : 0])) }; });
   const Y = ys.map(y => bvYear(rows, y)), sum = f => Y.reduce((s, o) => s + (f(o) || 0), 0), T = bgCalc(rows.filter(r => r.b).map(r => r.b));
   const card = (l, v, s, c = '') => `<div class="kpi-card ${c}"><div class="kpi-label">${l}</div><div class="kpi-value bg-v">${v}</div><div class="kpi-sub">${s}</div></div>`;
   const cnt = (r, t) => r.act.filter(x => x.t === t).reduce((s, x) => s + x.c, 0), o = one && L[0], pn = `ปี ${a}${z > a ? '–' + z : ''}`,
@@ -68,15 +79,18 @@ function bvHtml(hit) {
   const td = (v, c = '') => `<td class="r${v < -0.5 ? ' neg' : ''} ${c}">${v == null ? '–' : bgF(v)}</td>`, row = (n, f, c = '', tot = true) => `<tr class="${c}"><td>${n}</td>${Y.map(x => td(f(x), x.past ? '' : 'fu')).join('')}${tot ? td(Y.some(x => f(x) != null) ? sum(f) : null, 'b') : '<td></td>'}</tr>`, num = v => v ? v.toLocaleString('en-US') : '–';
   const nrow = (n, f) => `<tr><td>${n}</td>${Y.map(x => `<td class="r${x.past ? '' : ' fu'}">${num(f(x))}</td>`).join('')}<td class="r b">${num(sum(f))}</td></tr>`;
   const pp = Y.filter(x => x.past), pcell = (p, c = '') => `<td class="r${p > 100 ? ' neg' : ''} ${c}">${bvPt(p)}</td>`, prow = `<tr class="sub"><td>% ใช้จริงต่องบ</td>${Y.map(x => pcell(bvPc(x.act, x.bud), x.past ? '' : 'fu')).join('')}${pcell(bvPc(pp.reduce((s, x) => s + x.act, 0), pp.reduce((s, x) => s + x.bud, 0)), 'b')}</tr>`;
+  const dcell = (v, c = '') => `<td class="r${v < -0.5 ? ' neg' : ''} ${c}">${v == null ? '–' : v < -0.5 ? 'เกิน ' + bgF(-v) : bgF(v)}</td>`, drow = `<tr class="t"><td>เหลือ / เกินงบ</td>${Y.map(x => dcell(o && !x.past && x.px != null ? x.bud - x.px : bvDf(x), x.past ? '' : 'fu')).join('')}${dcell(pp.reduce((s, x) => s + bvDf(x), 0), 'b')}</tr>`;
+  const crow = o ? '' : `<tr class="sub"><td>โครงการที่ใช้เกินงบ</td>${Y.map(x => `<td class="r${x.past ? '' : ' fu'}">${x.past ? L.filter(r => r['d' + x.y] < -0.5).length : '–'}</td>`).join('')}<td></td></tr>`;
+  const mode = `<div class="bv-p" role="group" aria-label="วิธีแบ่งงบรายปี">${[[false, 'ตามไฟล์ Dashboard'], [true, 'หารเท่ากันทุกปี']].map(([v, n]) => `<button type="button" class="${BV.eq === v ? 'on' : ''}" aria-pressed="${BV.eq === v}" onclick="bvEq(${v})">${n}</button>`).join('')}</div>`;
   const early = o && o.b && bvD(o.st) && Object.keys(o.b.y).some(y => +y < +o.st.slice(0, 4)), unq = d.yrs[a] || Object.keys(d.yrs).some(y => ys.includes(+y) && bvPer(y) !== 'ทั้งปี');
   BV.per = `<div class="bv-p" role="group" aria-label="ช่วงเวลา">${pre}</div><label>ปี ${sel(0, a, 'ตั้งแต่ปี')}</label><label>ถึง ${sel(1, z, 'ถึงปี')}</label>`;   // แสดงบนแถวตัวกรอง (#bg-per)
   return `<div class="kpi-grid bv-k">${cards.join('')}</div>
-  <div class="table-card bv-card"><div class="table-header"><h3>งบ QPM + AN แต่ละปี ${o ? `<span class="hint">${esc(o.c)}</span>` : ''}</h3></div>
+  <div class="table-card bv-card"><div class="table-header"><h3>งบ QPM + AN แต่ละปี ${o ? `<span class="hint">${esc(o.c)}</span>` : ''}</h3><div class="bv-r"><span>แบ่งงบ</span>${mode}</div></div>
     ${rows.length ? bvChart(Y) : '<div class="bg-empty">ไม่พบโครงการตามตัวกรอง</div>'}
     <div class="table-wrap"><table class="bg-t bv-t"><thead><tr><th>รายการ</th>${Y.map(x => `<th class="r">${x.y}<small>${bvPer(x.y)}</small></th>`).join('')}<th class="r">รวม</th></tr></thead><tbody>
-    ${row('งบ QPM', x => x.QPM)}${row('งบ AN', x => x.AN)}${row('รวมงบ QPM + AN', x => x.bud, 't')}${Y.some(x => x.past) ? row('ใช้จริง (ผรม. + Internal)', x => x.act) + prow : ''}${Y.some(x => x.px != null) ? row('ราคา ผรม. ที่ใส่ไว้', x => x.px) : ''}${nrow('QPM (ครั้ง)', x => x.cQ)}${nrow('AN (ครั้ง)', x => x.cA)}</tbody></table></div>
-    <p class="bg-n">ปีที่ผ่านมา = งบที่แบ่งตามสัดส่วนในสัญญา เทียบใช้จริง${unq ? ' • % = ใช้จริง ÷ งบของปีเดียวกัน (บางปีมีข้อมูลไม่ครบ 12 เดือน ดูช่วงเดือนใต้ปี)' : ''} • ปีข้างหน้า = งบที่ยังใช้ได้ เฉลี่ยตามวันที่เหลือในสัญญา ไม่รวมสัญญาใหม่หรือการต่อสัญญา${early ? '<br>⚠️ ไฟล์งบมียอดก่อนวันเริ่มสัญญานี้ (น่าจะเป็นสัญญาเดิมก่อนต่ออายุ) งบทั้งหมดและค่าเฉลี่ยปีละจึงอาจรวมสัญญาเดิมด้วย' : ''}</p></div>
-  ${o ? bvPlan(o) : bvList(L, a, z)}`;
+    ${row('งบ QPM', x => x.QPM)}${row('งบ AN', x => x.AN)}${row('รวมงบ QPM + AN', x => x.bud, 't')}${Y.some(x => x.past) ? row('ใช้จริง (ผรม. + Internal)', x => x.act) + prow + drow + crow : ''}${Y.some(x => x.px != null) ? row('ราคา ผรม. ที่ใส่ไว้', x => x.px) : ''}${nrow('QPM (ครั้ง)', x => x.cQ)}${nrow('AN (ครั้ง)', x => x.cA)}</tbody></table></div>
+    <p class="bg-n">${BV.eq ? 'หารเท่ากันทุกปี = งบตลอดสัญญา ÷ จำนวนปีของสัญญา • ปีแรกและปีสุดท้ายที่ไม่เต็มปี คิดตามจำนวนวัน' : 'ปีที่ผ่านมา = งบที่แบ่งตามสัดส่วนในสัญญา เทียบใช้จริง'} • เกิน = ใช้จริงมากกว่างบของปีนั้น (ยังไม่รวมค่าแรง)${unq ? ' • % = ใช้จริง ÷ งบของปีเดียวกัน (บางปีมีข้อมูลไม่ครบ 12 เดือน ดูช่วงเดือนใต้ปี)' : ''}${BV.eq ? ' • ปีข้างหน้าไม่ได้หักยอดที่ใช้เกินไปแล้ว ดูงบที่ใช้ได้จริงที่ "ตามไฟล์ Dashboard"' : ' • ปีข้างหน้า = งบที่ยังใช้ได้ เฉลี่ยตามวันที่เหลือในสัญญา ไม่รวมสัญญาใหม่หรือการต่อสัญญา'}${early ? '<br>⚠️ ไฟล์งบมียอดก่อนวันเริ่มสัญญานี้ (น่าจะเป็นสัญญาเดิมก่อนต่ออายุ) งบทั้งหมดและค่าเฉลี่ยปีละจึงอาจรวมสัญญาเดิมด้วย' : ''}</p></div>
+  ${o ? bvPlan(o) : bvList(L, a, z, py)}`;
 }
 // ดูทีละโครงการ: PM & AN ในสัญญา แยกงานและปี
 function bvPlan(o) {
@@ -85,15 +99,15 @@ function bvPlan(o) {
   return `<div class="table-card"><div class="table-header"><h3>🛠️ PM &amp; AN ในสัญญา</h3><span class="hint">จำนวนครั้งต่อปี จาก Plan PM &amp; AN</span><span class="bg-act">${i >= 0 ? `<button type="button" class="btn-mini" onclick="ovOpen(${i})">📈 ราคา ผรม. รายปี</button>` : ''}${o.b ? `<button type="button" class="btn-mini" onclick="bgView('cost')">💰 งบตาม Cost Code</button>` : ''}</span></div>
   ${o.act.length ? `<div class="table-wrap"><table class="bg-t bv-t"><thead><tr><th>งาน</th>${ys.map(y => `<th class="r">${y}</th>`).join('')}<th class="r">รวม</th></tr></thead><tbody>${ovT.map(t => { const l = o.act.filter(x => x.t === t); return l.length ? line(t, l, 'h') + l.map(x => line(esc(x.n), [x], 'sub')).join('') : ''; }).join('')}</tbody></table></div>` : `<div class="bg-empty">${o.x ? 'ไม่พบโครงการนี้ใน Project list OM จึงไม่มีวันเริ่มสัญญาและแผนงาน' : 'ยังไม่มีแผน PM &amp; AN ในช่วงสัญญานี้'}</div>`}</div>`;
 }
-function bvList(all, a, z) {
+function bvList(all, a, z, py) {
   const out = all.filter(r => !bvLive(r, a, z)), L = BV.rows = BV.end ? all : all.filter(r => bvLive(r, a, z)), amt = out.reduce((s, r) => s + r.rg, 0);
   const note = out.length ? `<p class="bg-n">${BV.end ? 'แสดงรวม' : 'นำออก'} <b>${out.length}</b> โครงการที่หมดสัญญาแล้ว หรือไม่มีสัญญาในปี ${a}${z > a ? '–' + z : ''}${Math.abs(amt) > 0.5 ? ` (งบช่วงนี้ ${bgF(amt)} ยังรวมอยู่ในกราฟ)` : ''} <button type="button" class="btn-mini" onclick="bvEnd()">${BV.end ? 'นำออก' : 'แสดง'}</button></p>` : '';
   const [k, dir] = BV.sort, val = r => k === 'c' ? r.c : k === 'n' ? r.n || 0 : k === 'en' ? r.en || '' : k === 'q' ? r.act.reduce((s, x) => s + x.c, 0) : k === 'avg' ? r.avg || 0 : r[k] || 0;
   L.sort((p, q) => { const x = val(p), y = val(q); return (typeof x === 'string' ? x.localeCompare(y, 'th') : x - y) * dir; });
   const th = (id, n, c = 'r') => `<th class="${c} bg-s" onclick="bvSort('${id}')">${n}${k === id ? (dir > 0 ? ' ▲' : ' ▼') : ''}</th>`, td = (r, v, c = '') => `<td class="r${v < -0.5 ? ' neg' : ''} ${c}">${!r.b ? '<small>ไม่พบงบ</small>' : v == null ? '–' : bgF(v)}</td>`, sum = f => L.reduce((s, r) => s + (f(r) || 0), 0);
-  return `<div class="table-card"><div class="table-header"><h3>รายโครงการ</h3><span class="hint"><b>${L.length}</b> โครงการ • คลิกแถวเพื่อดูกราฟและ PM &amp; AN ของโครงการนั้น</span></div><div class="table-wrap tbl-scroll"><table class="bg-t bg-p ov-t"><thead><tr>${th('c', 'Project / Owner', '')}${th('n', 'สัญญากี่ปี', '')}${th('en', 'ช่วงสัญญา', '')}${th('ab', 'งบทั้งหมดในสัญญา')}${th('tb', 'งบ QPM + AN')}${th('avg', 'เฉลี่ยปีละ')}${th('rg', `งบปี ${a}${z > a ? '–' + z : ''}`)}${th('q', 'PM & AN ในสัญญา (ครั้ง)', '')}</tr></thead><tbody>
-  ${L.map((r, i) => `<tr class="row-click" onclick="bvPick(BV.rows[${i}].key)"><td title="${esc(r.nm)}"><b>${esc(r.c)}</b><br><small>${esc(r.o)}${r.cap ? ' • ' + bvMw(r.cap) + ' MW' : ''}</small></td><td class="nw">${bvLenTx(r.n)}</td><td class="nw">${esc(r.st) || '?'} ถึง ${esc(r.en) || '?'}<br><small class="${r.left != null && r.left <= 0 ? 'neg' : ''}">${r.left == null ? '' : r.left <= 0 ? 'หมดแล้ว' : 'เหลือ ' + ovLeftTx(r)}</small></td>${td(r, r.ab)}${td(r, r.tb)}${td(r, r.avg)}${td(r, r.rg, 'b')}<td class="ov-an">${r.act.map(x => `<span class="ov-a">${x.t === 'QPM' ? 'QPM ' : ''}${esc(x.n)} <b>${x.c}</b></span>`).join('') || `<small>${r.x ? 'ไม่พบใน Project list' : 'ไม่มีแผน'}</small>`}</td></tr>`).join('') || '<tr><td colspan="8" class="bg-empty">ไม่พบโครงการตามตัวกรอง</td></tr>'}
-  </tbody><tfoot><tr class="t"><td>รวม ${L.length} โครงการ</td><td></td><td></td>${[sum(r => r.ab), sum(r => r.tb), null, sum(r => r.rg)].map(v => `<td class="r">${v == null ? '' : bgF(v)}</td>`).join('')}<td></td></tr></tfoot></table></div>
+  return `<div class="table-card"><div class="table-header"><h3>รายโครงการ</h3><span class="hint"><b>${L.length}</b> โครงการ • คลิกแถวเพื่อดูกราฟและ PM &amp; AN ของโครงการนั้น</span></div><div class="table-wrap tbl-scroll"><table class="bg-t bg-p ov-t"><thead><tr>${th('c', 'Project / Owner', '')}${th('n', 'สัญญากี่ปี', '')}${th('en', 'ช่วงสัญญา', '')}${th('ab', 'งบทั้งหมดในสัญญา')}${th('tb', 'งบ QPM + AN')}${th('avg', 'เฉลี่ยปีละ')}${th('rg', `งบปี ${a}${z > a ? '–' + z : ''}`)}${py.map(y => th('d' + y, 'เหลือ / เกิน ' + y)).join('')}${th('q', 'PM & AN ในสัญญา (ครั้ง)', '')}</tr></thead><tbody>
+  ${L.map((r, i) => `<tr class="row-click" onclick="bvPick(BV.rows[${i}].key)"><td title="${esc(r.nm)}"><b>${esc(r.c)}</b><br><small>${esc(r.o)}${r.cap ? ' • ' + bvMw(r.cap) + ' MW' : ''}</small></td><td class="nw">${bvLenTx(r.n)}</td><td class="nw">${esc(r.st) || '?'} ถึง ${esc(r.en) || '?'}<br><small class="${r.left != null && r.left <= 0 ? 'neg' : ''}">${r.left == null ? '' : r.left <= 0 ? 'หมดแล้ว' : 'เหลือ ' + ovLeftTx(r)}</small></td>${td(r, r.ab)}${td(r, r.tb)}${td(r, r.avg)}${td(r, r.rg, 'b')}${py.map(y => { const x = r.yy[y], v = r['d' + y]; return !r.b || (Math.abs(x.bud) < 0.5 && Math.abs(x.act) < 0.5) ? '<td class="r">–</td>' : `<td class="r${v < -0.5 ? ' neg b' : ''}">${v < -0.5 ? 'เกิน ' + bgF(-v) : bgF(v)}<br><small>ใช้ ${bvK(x.act)} จาก ${bvK(x.bud)}</small></td>`; }).join('')}<td class="ov-an">${r.act.map(x => `<span class="ov-a">${x.t === 'QPM' ? 'QPM ' : ''}${esc(x.n)} <b>${x.c}</b></span>`).join('') || `<small>${r.x ? 'ไม่พบใน Project list' : 'ไม่มีแผน'}</small>`}</td></tr>`).join('') || '<tr><td colspan="${8 + py.length}" class="bg-empty">ไม่พบโครงการตามตัวกรอง</td></tr>'}
+  </tbody><tfoot><tr class="t"><td>รวม ${L.length} โครงการ</td><td></td><td></td>${[sum(r => r.ab), sum(r => r.tb), null, sum(r => r.rg), ...py.map(y => sum(r => r['d' + y]))].map(v => `<td class="r${v < -0.5 ? ' neg' : ''}">${v == null ? '' : bgF(v)}</td>`).join('')}<td></td></tr></tfoot></table></div>
   ${note}  <p class="bg-n">เฉลี่ยปีละ = งบ QPM + AN ตลอดสัญญา ÷ จำนวนปีของสัญญา (สัญญาไม่ถึง 1 ปี ไม่หาร) • วันสัญญามาจาก Project list OM</p></div>`;
 }
 const bvOne = () => BGT.site >= 0 || !!BV.pk;
@@ -104,12 +118,12 @@ function bvPick(key) {   // '' = ทุกโครงการ
 }
 function bvSet(a, z) { BV.r = [a, z]; renderBudget(); }
 function bvR(i, v) { BV.r[i] = +v; if (BV.r[0] > BV.r[1]) BV.r[1 - i] = +v; renderBudget(); }
-function bvSort(k) { BV.sort = [k, BV.sort[0] === k ? -BV.sort[1] : k === 'c' || k === 'en' ? 1 : -1]; renderBudget(); }
+function bvSort(k) { BV.sort = [k, BV.sort[0] === k ? -BV.sort[1] : k === 'c' || k === 'en' || /^d\d/.test(k) ? 1 : -1]; renderBudget(); }
 // ชีต "ภาพรวม" ในไฟล์ Excel
 function bvSheet(sheet, hit) {
   const [a, z] = BV.r || [bvAll(BGT.d)[0], BGT.d.ny + 4], ys = bvAll(BGT.d).filter(y => y >= a && y <= z), n0 = v => v == null ? '' : v;
   const L = hit.filter(r => ovHas(r, false) && (BV.end || bvOne() || bvLive(r, a, z))).map(r => { const t = r.b ? bgCalc([r.b]) : null, n = bvLen(r); return { r, t, n, act: bvActs(r), avg: t && n ? t.tb / Math.max(n, 1) : null, y: Object.fromEntries(ys.map(y => [y, bvYear([r], y)])) }; });
   const tx = (x, t) => x.act.filter(v => v.t === t).map(v => `${v.n} ${v.c}`).join(', ');
   sheet('ภาพรวม', [['Project', 24, x => x.r.c], ['ชื่อโครงการ', 42, x => x.r.n], ['Owner', 16, x => x.r.o], ['เริ่มสัญญา', 12, x => x.r.st], ['จบสัญญา', 12, x => x.r.en], ['กำลังการผลิต (MW)', 13, x => x.r.cap || '', '0.0000'], ['สัญญากี่ปี', 14, x => bvLenTx(x.n)], ['งบทั้งหมดในสัญญา', 16, x => x.t ? x.t.ab : 'ไม่พบงบ'], ['งบ QPM + AN', 15, x => x.t ? x.t.tb : 'ไม่พบงบ'], ['เฉลี่ยปีละ', 14, x => n0(x.avg)], ['QPM ในสัญญา (ครั้ง)', 28, x => tx(x, 'QPM')], ['AN ในสัญญา (ครั้ง)', 44, x => tx(x, 'AN')],
-    ...ys.flatMap(y => [[`งบ ${y} (${bvPer(y)})`, 14, x => x.r.b ? x.y[y].bud : ''], ...(BGT.d.yrs[y] ? [[`ใช้จริง ${y}`, 14, x => x.r.b ? x.y[y].act : '']] : [])])], L);
+    ...ys.flatMap(y => [[`งบ ${y} (${BV.eq ? 'หารเท่ากัน' : bvPer(y)})`, 14, x => x.r.b ? x.y[y].bud : ''], ...(BGT.d.yrs[y] ? [[`ใช้จริง ${y}`, 14, x => x.r.b ? x.y[y].act : ''], [`เหลือ/เกิน ${y}`, 14, x => x.r.b ? bvDf(x.y[y]) : '']] : [])])], L);
 }

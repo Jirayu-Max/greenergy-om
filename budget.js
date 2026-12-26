@@ -78,7 +78,7 @@ function bgHit() {
   return BGT.all.filter(r => (!one || r.b === one) && (!BV.pk || r.key === BV.pk) && (!o || r.o === o) && (!q || [r.c, r.n, r.o, r.b ? r.b.c + ' ' + r.b.n + ' ' + r.b.o : '', ...ovCons(r)].join(' ').toLowerCase().includes(q)));
 }
 // งบของโครงการที่ตรงตัวกรอง (ใช้ในมุมมอง Cost Code และ Excel) • Owner ใช้ชื่อเดียวกับ Project list OM
-function bgRows() { return BGT.d ? bgHit().filter(r => r.b).map(r => ({ ...r.b, o: r.o, i: BGT.d.sites.indexOf(r.b) })) : []; }
+function bgRows() { return BGT.d ? bgHit().filter(r => r.b).map(r => ({ ...r.b, o: r.o, ct: { st: r.st, en: r.en }, i: BGT.d.sites.indexOf(r.b) })) : []; }
 
 // ── แสดงผล ──
 function renderBudget() {
@@ -116,6 +116,15 @@ function renderBudget() {
   if (ov) $('bg-count').textContent = BV.rows.length + ' โครงการ'; $('bg-per').style.display = ov ? '' : 'none'; $('bg-per').innerHTML = ov ? BV.per : '';
 }
 function bgView(v) { BGT.view = v; renderBudget(); }
+// v1.55: ④ หักค่าแรง (I009001 + I009201) ของปีก่อนหน้าที่มีข้อมูล เฉพาะโครงการที่ยังมีสัญญาในปีที่เลือก • แก้ตัวเลขได้ (ลองคำนวณในหน้านี้ ไม่บันทึก)
+const bgLabKey = () => [BGT.fy, $('bg-q').value.trim(), $('bg-owner').value, BGT.site, BV.pk].join('|');
+function bgLabNext(rows) {
+  const d = BGT.d, fs = BGT.fy === 'all' ? bgFYears(d) : [BGT.fy], ly = Object.keys(d.yrs).map(Number).filter(y => d.yrs[y].lab && y < fs[0]).sort((a, b) => b - a)[0];
+  if (!ly) return { ly: null, def: null, n: 0, v: null };
+  const on = y => rows.filter(s => bvLive(s.ct, y, y)), def = fs.reduce((t, y) => t + (bgCalc(on(y), ly).lab || 0), 0), set = (BGT.labX || {})[bgLabKey()];
+  return { ly, def, n: on(fs[0]).length, v: set == null ? def : set, set: set != null };
+}
+function bgLabSet(v) { const k = bgLabKey(), x = BGT.labX = BGT.labX || {}, n = parseFloat(String(v == null ? '' : v).replace(/,/g, '')); if (isFinite(n) && n >= 0) x[k] = n; else delete x[k]; renderBudget(); }
 function bgCostHtml(rows, t) {
   const d = BGT.d, y = BGT.y, fy = BGT.fy, fs = bgFYears(d), ys = Object.keys(d.yrs).map(Number).sort((a, b) => b - a), fl = bgFl(d, fy), g = d.yrs[y], per = `${PPM_MN[g.a + 1]}–${PPM_MN[g.z + 1]} ${y}`;
   const td = (v, c = '') => `<td class="r${v < -0.5 ? ' neg' : ''} ${c}">${v == null ? '<small>ไม่มีข้อมูล</small>' : bgF(v)}</td>`;
@@ -128,6 +137,7 @@ function bgCostHtml(rows, t) {
   const lb = (n, v, cl) => `<tr class="${cl}"><td>${n}</td><td class="r"><small>ไม่มีงบ</small></td>${td(v)}<td class="r">–</td></tr>`;
   const fc = bgCols(d), fr = (n, cs, cl) => `<tr class="${cl}"><td>${n}</td>${fc.map(k => td(bgFut(rows, cs, k.ys), k.y === fy ? 'on' : '')).join('')}${td(bgFut(rows, cs, fs), 'b' + (fy === 'all' ? ' on' : ''))}</tr>`;
   const st = (n, v, cl = '') => `<tr class="${cl}"><td>${n}</td>${td(v, cl ? 'b' : '')}</tr>`;
+  const nx = bgLabNext(rows), nxTx = nx.ly ? `ค่าแรงปี ${nx.ly} (${PPM_MN[d.yrs[nx.ly].a + 1]}–${PPM_MN[d.yrs[nx.ly].z + 1]})` : '';
   const noLab = g.lab ? '' : `<p class="bg-n bg-w">⚠️ ปี ${y} ไม่มีค่าแรงแยกตาม Cost Code คงเหลือสุทธิจึงยังไม่หักค่าแรง${t.lump > 0.5 ? ` • ค่าแรงรวมทุกรหัสของปีนี้ ${bgF(t.lump)} บาท (รวม Monitor)` : ''}</p>`;
   // รายโครงการ
   const [k, dir] = BGT.sort, P = rows.map(s => ({ s, ...bgCalc([s]) })).sort((a, b) => { const v = x => k === 'c' ? x.s.c : k === 'o' ? x.s.o : k === 'en' ? x.s.en : x[k] || 0; const p = v(a), q = v(b); return (typeof p === 'string' ? p.localeCompare(q, 'th') : p - q) * dir; });
@@ -148,8 +158,9 @@ function bgCostHtml(rows, t) {
       ${g.lab ? st('หัก ค่าแรงรหัสอื่น (ไม่รวม Monitor)', -t.other) + st('คงเหลือ ถ้านับค่าแรงรหัสอื่นด้วย', t.all, 'x') : ''}</tbody></table></div>${noLab}
       <p class="bg-n">เลือกปีแล้ว ② และตารางรายโครงการจะเปลี่ยนตามด้วย</p></div>
     <div class="table-card"><div class="table-header"><h3>④ Forecast: งบที่ใช้ได้${fl}</h3></div><div class="table-wrap"><table class="bg-t"><tbody>
-      ${['QPM', 'AN'].map(x => st(x, sum(t.F, BG_G[x]), 'h') + BG_G[x].map(c => st(cd(c), t.F[c]).replace('<tr class="">', '<tr class="sub">')).join('')).join('')}${st('รวม QPM + AN', t.f, 't')}</tbody></table></div>
-      <p class="bg-n">งบที่ยังใช้ได้หลังหัก PO ค้าง ณ ${d.asof} เฉลี่ยตามจำนวนวันที่เหลือในสัญญา • นับเฉพาะโครงการที่มีวันจบสัญญา และสัญญายังไม่หมด • ยังไม่รวมสัญญาใหม่หรือการต่อสัญญา</p></div>
+      ${['QPM', 'AN'].map(x => st(x, sum(t.F, BG_G[x]), 'h') + BG_G[x].map(c => st(cd(c), t.F[c]).replace('<tr class="">', '<tr class="sub">')).join('')).join('')}${st('รวม QPM + AN', t.f, 't')}
+      ${nx.ly ? `<tr><td>หัก ค่าแรง (I009001 + I009201)<br><small>${nx.set ? 'แก้เอง • ค่าเริ่มต้น ' + bgF(nx.def) + ' <button type="button" class="btn-mini" onclick="bgLabSet()">ใช้ค่าเริ่มต้น</button>' : `${nxTx} ของ ${nx.n} โครงการที่ยังมีสัญญา`}</small></td><td class="r neg">− <input type="text" inputmode="decimal" class="ov-in" aria-label="ค่าแรงที่นำมาหัก" value="${Math.round(nx.v).toLocaleString('en-US')}" onchange="bgLabSet(this.value)"></td></tr>${st('คงเหลือหลังหักค่าแรง', t.f - nx.v, 't')}` : st('หัก ค่าแรง (I009001 + I009201)', null)}</tbody></table></div>
+      <p class="bg-n">งบที่ยังใช้ได้หลังหัก PO ค้าง ณ ${d.asof} เฉลี่ยตามจำนวนวันที่เหลือในสัญญา • นับเฉพาะโครงการที่มีวันจบสัญญา และสัญญายังไม่หมด • ยังไม่รวมสัญญาใหม่หรือการต่อสัญญา${nx.ly ? `<br>ค่าแรงใช้ยอดจริงปี ${nx.ly} เฉพาะโครงการที่สัญญายังมีผลใน${fl}${fy === 'all' ? ' นับซ้ำทุกปีที่ยังมีสัญญา' : ''} • แก้ตัวเลขเพื่อลองคำนวณได้ (ไม่บันทึก)` : ''}</p></div>
   </div>
   <div class="table-card bg-fu"><div class="table-header"><h3>📅 งบที่ใช้ได้ในปีข้างหน้า</h3><span class="hint">คลิกหัวปีเพื่อเลือกปีนั้น</span></div><div class="table-wrap"><table class="bg-t"><thead><tr><th>รายการ</th>${fc.map(k => k.y ? `<th class="r bg-s${k.y === fy ? ' on' : ''}" onclick="bgFy(${k.y})">${k.n}</th>` : `<th class="r">${k.n}</th>`).join('')}<th class="r bg-s${fy === 'all' ? ' on' : ''}" onclick="bgFy('all')">รวมทั้งหมด</th></tr></thead><tbody>
     ${['QPM', 'AN'].map(x => fr(x, BG_G[x], 'h') + BG_G[x].map(c => fr(cd(c), [c], 'sub')).join('')).join('')}${fr('รวม QPM + AN', BG_PA, 't')}</tbody></table></div>
