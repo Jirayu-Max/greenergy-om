@@ -1405,3 +1405,16 @@ html[data-view="tablet"] .bg-lay, html[data-view="phone"] .bg-lay { grid-templat
 #bg-per { margin-left: 0; } .bv-k { grid-template-columns: repeat(4, 1fr); } @media (max-width: 1100px) { .bv-k { grid-template-columns: 1fr 1fr; } }
 .bg-hid { margin-top: 12px; font-size: 12.5px; color: #555; line-height: 1.7; } .bg-hid summary { cursor: pointer; } .bg-hid p { margin: 6px 0 0 16px; } .bg-hid small { color: #7a4a06; }
 .ov-t td.nw { white-space: nowrap; }
+/* ── Allocate (v1.58) ── */
+body[data-tab="alloc"] .content { max-width: 1500px; }
+.al-sub { color: #555; font-size: 14px; margin-left: 6px; } .al-k { grid-template-columns: repeat(4, 1fr); }
+.al-w { background: #fff8e6; border: 1px solid #ecd9a0; border-radius: 10px; padding: 8px 14px; margin-bottom: 14px; font-size: 13px; line-height: 1.7; color: #5c4a12; } .al-w p { margin: 2px 0; }
+.al-g { margin-bottom: 14px; } .al-g details { border-top: 1px solid #ebe8df; } .al-g summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; padding: 10px 16px; cursor: pointer; font-size: 13px; color: #444; list-style: none; }
+.al-g summary::-webkit-details-marker { display: none; } .al-g summary::before { content: '▸'; color: #888; } .al-g details[open] > summary::before { content: '▾'; } .al-g summary:hover, .al-g details[open] > summary { background: #f3f6f1; }
+.al-nm { min-width: 260px; font-size: 14px; } .al-nm small { display: block; font-size: 11.5px; color: #777; } .al-top { color: #666; margin-left: auto; text-align: right; } .al-0 { color: #a05a00; }
+.al-t .c { text-align: center; width: 60px; } .al-t small { color: #777; } .al-t thead th { position: sticky; top: 0; } .al-x td { opacity: .5; }
+.al-cfg { margin-bottom: 14px; } .al-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; padding: 14px 16px; } .al-cfg h4 { margin: 0 0 4px; font-size: 14px; color: #2a5444; } .al-3 p { margin: 0 0 8px; font-size: 12px; color: #666; }
+.al-cs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; } .al-c { display: inline-flex; align-items: center; gap: 4px; background: #eef3ec; border: 1px solid #cfd9cf; border-radius: 16px; padding: 3px 4px 3px 12px; font-size: 13px; } .al-c button { border: 0; background: none; cursor: pointer; color: #777; padding: 4px 7px; } .al-c button:hover { color: var(--danger); }
+.al-add { display: flex; flex-wrap: wrap; gap: 6px; } .al-add > * { flex: 1 1 170px; min-width: 0; } .al-s { padding: 12px 16px; border-top: 1px solid #ebe8df; } .al-m { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; } .al-m label { font-size: 12px; color: #666; } .al-m label > span { display: block; margin-bottom: 3px; } .al-m label > * { width: 100%; box-sizing: border-box; }
+@media (max-width: 800px) { .al-k { grid-template-columns: 1fr 1fr; } .al-3 { grid-template-columns: minmax(0, 1fr); } .al-nm { min-width: 0; flex: 1 1 80%; } .al-top { margin-left: 0; text-align: left; } }
+html[data-view="phone"] .al-k { grid-template-columns: 1fr 1fr; } html[data-view="phone"] .al-3, html[data-view="tablet"] .al-3 { grid-template-columns: minmax(0, 1fr); }
