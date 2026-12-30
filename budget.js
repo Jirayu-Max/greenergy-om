@@ -25,6 +25,8 @@ function bgParse(text) {
   // ① ตลอดสัญญา: [งบ, ใช้แล้ว, PO ค้าง] • ④ f[ปี][รหัส]
   const recs = D.bg.recs, by = recs.map(() => []);
   D.bg.rows.forEach(r => { const used = (+r[4] || 0) + (+r[5] || 0), op = Math.max(0, (+r[3] || 0) - used); by[r[0]].push({ code: D.bg.codes[r[1]][0], b: +r[2] || 0, used, op, left: (+r[2] || 0) - used - op }); });
+  // v1.60: a[ปี] = ใช้จริงทุก Cost Code รวม Unbook และค่าแรง (วิธีเดียวกับตาราง "งบเท่ากันทุกปี" ในไฟล์)
+  D.bg.rows.forEach(r => { const s = site(recs[r[0]][1]), a = s.a = s.a || {}, p = +r[7] || 0, q = +r[8] || 0; [[2024, p], [2025, q], [NY - 1, (+r[4] || 0) - p - q + (+r[5] || 0)]].forEach(([y, v]) => { a[y] = (a[y] || 0) + v; }); });
   recs.forEach((rc, i) => {
     const s = site(rc[1]), en = isD(rc[5]) ? rc[5] : ''; if (/^\d{8}$/.test(s.c)) s.c = String(rc[2] || s.c); if (en > s.en) s.en = en;
     // Forecast: งบที่เหลือหลังหัก PO ค้าง เฉลี่ยตามวันที่เหลือในสัญญา • รหัสที่ใช้เกินงบหักออกจากรหัสที่ยังเหลือตามสัดส่วน (วิธีเดียวกับไฟล์ Dashboard)
@@ -50,7 +52,7 @@ function bgParse(text) {
   D.rv.forEach(r => { const c = code(r[4]), y = yOf(r[0]), k = ((r[0] % 12) + 12) % 12, g = yrs[y]; if (g && k >= g.a && k <= g.z && ['R1', 'R3'].includes(key(r)) && BG_PA.includes(c)) add(y, r[1], c, 0, r[5]); });
   lump.forEach(([y, si, v]) => { if (yrs[y] && !yrs[y].lab) { yrs[y].lump += +v || 0; add(y, si, 'lump', 2, v); } });
   const rd = v => Math.round(v * 100) / 100, r2 = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Array.isArray(v) ? v.map(rd) : typeof v === 'number' ? rd(v) : r2(v)]));
-  const sites = [...S.values()].filter(s => Object.keys(s.b).length || Object.keys(s.y).length).map(s => ({ ...s, b: r2(s.b), y: r2(s.y), f: r2(s.f) }));
+  const sites = [...S.values()].filter(s => Object.keys(s.b).length || Object.keys(s.y).length).map(s => ({ ...s, b: r2(s.b), y: r2(s.y), f: r2(s.f), a: r2(s.a || {}) }));
   if (!sites.length || !yrs[year]) throw new Error('ไม่พบยอดตาม Cost Code I009001–I009201 ในไฟล์');
   Object.values(yrs).forEach(g => { g.lump = rd(g.lump); });
   return { v: 2, asof, year, ny: NY, yrs, sites };
