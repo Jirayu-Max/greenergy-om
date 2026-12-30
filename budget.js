@@ -115,7 +115,7 @@ function renderBudget() {
   const card = (l, v, s, c = '') => `<div class="kpi-card ${c}"><div class="kpi-label">${l}</div><div class="kpi-value bg-v${v < -0.5 ? ' neg' : ''}">${v == null ? '–' : bgF(v)}</div><div class="kpi-sub">${s}</div></div>`;
   const vb = (v, n, s) => `<button type="button" role="tab" aria-selected="${v === view}" class="${v === view ? 'on' : ''}" onclick="bgView('${v}')"><b>${n}</b><small>${s}</small></button>`;
   box.innerHTML = `<div class="bg-lay"><div class="bg-vs" role="tablist" aria-label="เลือกมุมมอง">${vb('ov', '📊 ภาพรวม', 'กราฟงบรายปี • อายุสัญญา • PM & AN ในสัญญา')}${vb('proj', '📈 Project Budget', 'สัญญา • งาน QPM / AN • ราคา ผรม. เทียบงบ')}${vb('cost', '💰 งบตาม Cost Code', 'งบ • ใช้จริง • ค่าแรง • Forecast')}</div><div class="bg-main">${one ? `<div class="bg-one">กำลังดูเฉพาะ <b>${esc(one.c)}</b> ${esc(one.n)} <button type="button" class="btn-mini" onclick="bvPick('')">✕ ดูทุกโครงการ</button></div>` : ''}
-  ${ov ? bvHtml(hit) : `<div class="bg-kt"><span>งบทั้งหมดในสัญญา</span><span>ปี ${y}</span><span>${fy === 'all' ? 'ทุกปีข้างหน้า' : 'ปีข้างหน้า ' + fy}</span></div>
+  ${ov ? (one ? "" : ovRecTop()) + bvHtml(hit) : `<div class="bg-kt"><span>งบทั้งหมดในสัญญา</span><span>ปี ${y}</span><span>${fy === 'all' ? 'ทุกปีข้างหน้า' : 'ปีข้างหน้า ' + fy}</span></div>
   <div class="kpi-grid bg-k">
     ${card('📚 งบตลอดสัญญาทั้งหมด', t.ab, `ทุก Cost Code • ใช้แล้ว ${bgPc(t.au, t.ab)}`)}
     ${card('💼 QPM + AN ที่ยังใช้ได้', t.left, `จากงบ ${bgF(t.tb)} • ใช้แล้ว ${bgPc(t.tu, t.tb)}`, 'moss')}
@@ -124,7 +124,7 @@ function renderBudget() {
     ${card(`👷 ราคา ผรม. ${fl}`, tc, `ใส่ราคาแล้ว ${hit.filter(r => r.z.any).length} จาก ${hit.filter(ovIn).length} โครงการ`, 'blue')}
     ${card('⚖️ งบ − ผรม.', pr.length ? D : null, pr.length ? `เฉพาะที่ใส่ราคาแล้ว • เกินงบ ${over}` : 'ยังไม่มีราคาให้เทียบ', D < -0.5 ? 'danger' : 'moss')}
   </div>
-  ${proj ? ovHtml(list) : bgCostHtml(sites, t)}`}${ovHidHtml()}</div></div>`;
+  ${proj ? ovHtml(list) : bgCostHtml(sites, t)}`}${one ? "" : ovHidHtml()}</div></div>`;
   if (ov) $('bg-count').textContent = BV.rows.length + ' โครงการ'; $('bg-per').innerHTML = ov ? BV.per : `<span>แบ่งงบ</span>${bgMode()}`;
 }
 function bgView(v) { BGT.view = v; renderBudget(); }

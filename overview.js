@@ -67,10 +67,46 @@ const ovIn = r => r.z.tb > 0.5 || (BGT.fy === 'all' ? r.en >= BGT.d.ny + '-01-01
 const ovHas = (r, byYear) => !!r.b || (byYear ? r.z.cnt.QPM + r.z.cnt.AN > 0 : Object.keys(r.a).length > 0) || Object.keys(ovPx(r).p || {}).length > 0;
 // v1.50: หน้านี้แสดงเฉพาะโครงการที่อยู่ใน Project list OM และมีงาน QPM หรือ AN ในแผน
 const ovShow = r => !r.x && Object.keys(r.a).length > 0;
+// v1.59: เทียบยอดกับไฟล์ Dashboard — เริ่มจากยอดในไฟล์ หักโครงการที่ไม่นำมาแสดง จนเท่ากับยอดในหน้านี้ (ทุกโครงการ ไม่ขึ้นกับตัวกรอง ยกเว้นช่วงปี)
+const ovWords = x => [...new Set(String(x || '').toUpperCase().replace(/[0-9]+/g, ' ').split(/[^A-Zก-๙]+/).filter(w => w.length > 1 && !/^(OM|OMRE|OMAD|RE|RENEW|SOLAR|PHASE|PM|ROOFTOP|METER)$/.test(w)))];
+function ovNear(a, b) {   // ชื่อคล้ายกัน: อยู่ในอีกชื่อหนึ่ง หรือพิมพ์ต่างกัน 1 ตัวอักษร
+  a = ovNz(a); b = ovNz(b); if (Math.min(a.length, b.length) < 3) return false; if (a.includes(b) || b.includes(a)) return true;
+  if (Math.min(a.length, b.length) < 5 || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0, j = 0; while (i < a.length && a[i] === b[i]) i++; while (j < Math.min(a.length, b.length) - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
+  return Math.max(a.length, b.length) - i - j <= 1;
+}
+function ovRec() {
+  const d = BGT.d, A = BGT.all, H = BGT.hid || [], S = l => l.filter(r => r.b).map(r => r.b), has = s => Object.keys(s.b).length > 0;
+  const sum = l => { const t = bgCalc(l); return { n: l.filter(has).length, ab: t.ab, tb: t.tb, tu: t.tu, tp: t.tp, left: t.left }; };
+  const yv = (l, y) => l.reduce((t, s) => t + BG_PA.reduce((a, c) => a + (d.yrs[y] ? ((s.y[y] || {})[c] || [0])[0] : (s.f[y] || {})[c] || 0), 0), 0);
+  const x = H.filter(r => r.x), np = H.filter(r => !r.x), nob = A.filter(r => !r.b), names = new Set((pjRecords || []).map(p => p.name)), pl = new Map();
+  (ppmRecords || []).forEach(j => { if (!ovT.includes(j.type)) return; const n = pjCanon(j.plant); if (!names.has(n)) pl.set(n, (pl.get(n) || 0) + 1); });
+  return { file: sum(d.sites), x, np, nob, pl, sx: sum(S(x)), snp: sum(S(np)), show: sum(S(A)), live: (a, z) => sum(S(A.filter(r => bvLive(r, a, z)))), yr: y => [yv(d.sites, y), yv(S(x), y), yv(S(np), y), yv(S(A), y), yv(A.filter(r => r.b).map(bgS), y)] };
+}
+function ovRecTop() {
+  const R = ovRec(), n = R.sx.n + R.snp.n; if (!n && !BV.eq) return '';
+  return `<div class="ov-rt">🔍 ยอดหน้านี้ไม่เท่ากับไฟล์ Dashboard เพราะ${n ? `ไม่รวม <b>${n}</b> โครงการ (งบ QPM + AN ${bgF(R.sx.tb + R.snp.tb)})` : ''}${n && BV.eq ? ' และ' : ''}${BV.eq ? 'เลือกแบ่งงบแบบ <b>หารเท่ากันทุกปี</b>' : ''} <button type="button" class="btn-mini" onclick="$('ov-rec').scrollIntoView({behavior:'smooth'})">ดูคำอธิบาย</button></div>`;
+}
 function ovHidHtml() {
-  const H = BGT.hid || []; if (!H.length) return ''; const amt = r => r.b ? bgCalc([r.b]).tb : 0;
-  const part = (n, l) => l.length ? `<p><b>${n} (${l.length})</b>${l.some(amt) ? ` งบ QPM + AN รวม ${bgF(l.reduce((s, r) => s + amt(r), 0))}` : ''}: ${l.sort((p, q) => amt(q) - amt(p)).map(r => esc(r.c) + (amt(r) > 0.5 ? ` <small>${bgF(amt(r))}</small>` : '')).join(' • ')}</p>` : '';
-  return `<details class="bg-hid"><summary>ไม่นำมาแสดงและไม่รวมในยอด ${H.length} โครงการ</summary>${part('อยู่ใน Project list OM แต่ไม่มีงาน QPM / AN ใน Plan PM &amp; AN', H.filter(r => !r.x))}${part('อยู่ในไฟล์งบ แต่ไม่พบใน Project list OM', H.filter(r => r.x))}</details>`;
+  const d = BGT.d, R = ovRec(), ov = BGT.view === 'ov', [a, z] = BV.r || [d.year, d.year], ys = ov ? bvAll(d).filter(y => y >= a && y <= z) : [];
+  const td = (v, c = '') => `<td class="r${v < -0.5 ? ' neg' : ''} ${c}">${bgF(v)}</td>`, neg = o => ({ n: -o.n, ab: -o.ab, tb: -o.tb, tu: -o.tu, tp: -o.tp, left: -o.left });
+  const line = (n, o, c = '') => `<tr class="${c}"><td>${n}</td><td class="r">${o.n < 0 ? '−' + -o.n : o.n}</td>${[o.ab, o.tb, o.tu, o.tp, o.left].map(v => `<td class="r">${bgF(v)}</td>`).join('')}</tr>`;
+  const lv = ov ? R.live(a, z) : null, sub = (p, q) => Object.fromEntries(Object.keys(p).map(k => [k, p[k] - q[k]])), yt = ys.map(y => R.yr(y));
+  const yl = (n, f, c = '') => `<tr class="${c}"><td>${n}</td>${yt.map((v, i) => `<td class="r${d.yrs[ys[i]] ? '' : ' fu'}">${bgF(f(v))}</td>`).join('')}<td class="r b">${bgF(yt.reduce((s, v) => s + f(v), 0))}</td></tr>`;
+  // รายโครงการที่ไม่รวม
+  const amt = r => bgCalc([r.b]), big = l => l.filter(r => r.b).map(r => ({ r, t: amt(r) })).filter(o => Math.abs(o.t.ab) + Math.abs(o.t.tb) > 0.5).sort((p, q) => q.t.tb - p.t.tb || q.t.ab - p.t.ab);
+  const why = r => {
+    if (r.x) { const p = R.nob.filter(q => [r.b.c, r.b.c.replace(/^\s*(20)?\d\d(OM(RE|AD)?|EX|AD)?\s*/i, '')].some(c => ovNear(c, q.c))); return p.length ? `อาจเป็น <b>${p.map(q => esc(q.c)).join(', ')}</b> ใน Project list OM ที่ยังไม่พบงบ → ถ้าใช่ ใส่ Project code (OM) เป็น <b>${esc(r.b.c)}</b>` : r.en && r.en < today() ? 'สัญญาเดิมที่หมดแล้ว' : 'ยังไม่ได้เพิ่มใน Project list OM'; }
+    const w = ovWords(r.b.c), p = [...R.pl.keys()].filter(n => ovWords(n).some(k => w.includes(k))); return p.length ? `อาจเป็น <b>${p.map(esc).join(', ')}</b> ในแผน → ถ้าใช่ แก้ชื่อโครงการในแผนให้ตรงกับ Project list OM` : r.en && r.en < today() ? 'หมดสัญญาแล้ว' : 'ยังไม่มีงาน QPM / AN ในแผน';
+  };
+  const part = (n, l) => { const b = big(l), rest = l.filter(r => !b.some(o => o.r === r)); return l.length ? `<tr class="h"><td colspan="6">${n} — ${l.length} โครงการ</td></tr>${b.map(({ r, t }) => `<tr><td title="${esc(r.n)}"><b>${esc(r.b.c)}</b><br><small>${esc(r.n)}</small></td><td class="nw">${esc(r.en) || '–'}</td>${td(t.ab)}${td(t.tb)}${td(t.tu)}<td>${why(r)}</td></tr>`).join('')}${rest.length ? `<tr class="x"><td colspan="6">ไม่มียอดงบ ${rest.length} โครงการ: ${rest.map(r => esc(r.c)).join(' • ')}</td></tr>` : ''}` : ''; };
+  const H = R.x.length + R.np.length;
+  return `<div class="table-card" id="ov-rec"><div class="table-header"><h3>🔍 เทียบยอดกับไฟล์ Dashboard</h3><span class="hint">ทุกโครงการ ไม่ขึ้นกับคำค้นและ Owner • เทียบกับหน้า <b>งบคงเหลือ</b> ในไฟล์ ข้อมูลถึง ${esc(d.asof)}</span></div>
+  <div class="table-wrap"><table class="bg-t bv-t"><thead><tr><th>งบตลอดสัญญา</th><th class="r">โครงการ</th><th class="r">งบทุก Cost Code</th><th class="r">งบ QPM + AN</th><th class="r">ใช้จริง QPM + AN</th><th class="r">PO ค้าง</th><th class="r">เหลือใช้ได้</th></tr></thead><tbody>
+  ${line('ไฟล์ Dashboard', R.file, 'h')}${line('หัก ไม่พบใน Project list OM', neg(R.sx))}${line('หัก ไม่มีงาน QPM / AN ในแผน', neg(R.snp))}${line('= ยอดในหน้านี้', R.show, 't')}${ov ? line('หัก หมดสัญญาแล้ว หรือไม่มีสัญญาในช่วงปีที่เลือก', neg(sub(R.show, lv))) + line('= ตารางรายโครงการ (สัญญาที่ยังไม่หมด)', lv, 't') : ''}</tbody></table></div>
+  ${ov ? `<div class="table-wrap"><table class="bg-t bv-t"><thead><tr><th>งบ QPM + AN รายปี</th>${ys.map(y => `<th class="r">${y}<small>${bvPer(y)}</small></th>`).join('')}<th class="r">รวม</th></tr></thead><tbody>${yl('ไฟล์ Dashboard', v => v[0], 'h')}${yl('หัก ไม่พบใน Project list OM', v => -v[1])}${yl('หัก ไม่มีงาน QPM / AN ในแผน', v => -v[2])}${yl('= ตามไฟล์ Dashboard', v => v[3], 't')}${BV.eq ? yl('ผลจากการหารเท่ากันทุกปี', v => v[4] - v[3]) + yl('= ยอดในกราฟ', v => v[4], 't') : ''}</tbody></table></div>` : ''}
+  <p class="bg-n">จำนวนโครงการนับเฉพาะที่มีงบในไฟล์ • สัญญาที่ไฟล์ใส่ไว้ในโครงการเดียวกันนับเป็น 1 จำนวนจึงอาจน้อยกว่าในไฟล์${R.nob.length ? ` • อีก ${R.nob.length} โครงการแสดงในหน้านี้แต่ไม่พบงบในไฟล์: <b>${R.nob.map(r => esc(r.c)).join(', ')}</b>` : ''} • หน้า <b>ภาพรวม</b> ในไฟล์เป็นรายได้ ต้นทุน และกำไรของเดือนที่เลือก รวมงาน CM และค่าแรงด้วย จึงเทียบกับหน้านี้โดยตรงไม่ได้</p>
+  ${H ? `<details class="ov-rd"><summary>ดูรายโครงการที่ไม่รวม ${H} โครงการ พร้อมเหตุผลและวิธีแก้</summary><div class="table-wrap"><table class="bg-t"><thead><tr><th>โครงการในไฟล์</th><th>จบสัญญา</th><th class="r">งบทุก Cost Code</th><th class="r">งบ QPM + AN</th><th class="r">ใช้จริง QPM + AN</th><th>เหตุผล / วิธีแก้</th></tr></thead><tbody>${part('ไม่พบใน Project list OM', R.x)}${part('อยู่ใน Project list OM แต่ไม่มีงาน QPM / AN ในแผน', R.np)}</tbody></table></div>${R.pl.size ? `<p class="bg-n">ชื่อในแผนที่ไม่ตรงกับ Project list OM: ${[...R.pl].sort((p, q) => q[1] - p[1]).map(([n, c]) => `${esc(n)} <b>${c}</b> งาน`).join(' • ')}</p>` : ''}</details>` : ''}</div>`;
 }
 const ovLeft = r => r.en ? (Date.parse(r.en) - Date.parse(today())) / 864e5 + 1 : null;
 function ovLeftTx(r) {
